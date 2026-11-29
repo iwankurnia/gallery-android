@@ -83,7 +83,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -160,7 +164,19 @@ fun ThickSlider(
         modifier
             .fillMaxWidth()
             .height(44.dp)
-            .semantics { contentDescription = "$label ${formatSigned(value)}" }
+            .semantics {
+                contentDescription = label
+                stateDescription = formatSigned(value)
+                progressBarRangeInfo = ProgressBarRangeInfo(value, range, steps = 0)
+                if (enabled) {
+                    setProgress { target ->
+                        start()
+                        change(target.coerceIn(range.start, range.endInclusive).roundToInt().toFloat())
+                        finish()
+                        true
+                    }
+                }
+            }
             .pointerInput(enabled, range) {
                 if (!enabled) return@pointerInput
                 awaitEachGesture {
@@ -506,7 +522,11 @@ fun MarkupPanel(c: EditorController) {
         }
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (c.pen.isShape) "Drag on the photo to place the ${c.pen.label.lowercase()}." else "Draw on the photo with your finger.",
+                when {
+                    c.pen == Pen.TEXT -> "Tap the photo where the text should go."
+                    c.pen.isShape -> "Drag on the photo to place the ${c.pen.label.lowercase()}."
+                    else -> "Draw on the photo with your finger."
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),

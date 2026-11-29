@@ -15,6 +15,7 @@ import android.graphics.RectF
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.RuntimeShader
+import android.graphics.Typeface
 import android.hardware.HardwareBuffer
 import android.media.ImageReader
 import android.os.Build
@@ -46,6 +47,8 @@ class Scene(
     val showMarkup: Boolean = true,
     /** The stroke being drawn right now, not yet in the history. */
     val liveStroke: Stroke? = null,
+    /** Whole-source bitmap the blur-area mosaics are taken from ([bitmap] itself unless tiling). */
+    val mosaicSource: Bitmap = bitmap,
 )
 
 /**
@@ -94,10 +97,13 @@ object EditRenderer {
             // Without the shader (Android 12, or a software canvas) the tone controls are approximated in the matrix.
             bitmapPaint.colorFilter = ColorMatrixColorFilter(ColourMaths.colourMatrix(state, fallback = true))
         }
+        val allStrokes = if (scene.showMarkup) state.strokes + listOfNotNull(scene.liveStroke) else emptyList()
+        val blurs = allStrokes.filter { it.pen == Pen.BLUR }
         if (shaderNode != null) {
             shaderNode.setPosition(0, 0, localW, localH)
             val c = shaderNode.beginRecording(localW, localH)
             c.drawBitmap(scene.bitmap, bitmapMatrix, bitmapPaint)
+            drawMosaics(c, blurs, scene, m, bitmapPaint)
             shaderNode.endRecording()
             shaderNode.setRenderEffect(shaderEffect(state, tone, outW, outH, originX, originY, localW, localH))
             canvas.drawRenderNode(shaderNode)
@@ -105,15 +111,79 @@ object EditRenderer {
             canvas.save()
             canvas.clipRect(0, 0, localW, localH)
             canvas.drawBitmap(scene.bitmap, bitmapMatrix, bitmapPaint)
+            drawMosaics(canvas, blurs, scene, m, bitmapPaint)
             canvas.restore()
         }
-        if (scene.showMarkup && (state.strokes.isNotEmpty() || scene.liveStroke != null)) {
+        val ink = allStrokes.filter { it.pen != Pen.BLUR }
+        if (ink.isNotEmpty()) {
             canvas.save()
             canvas.clipRect(0, 0, localW, localH)
             canvas.concat(m.toAndroid())
-            drawStrokes(canvas, state.strokes + listOfNotNull(scene.liveStroke), scene.srcW, scene.srcH)
+            drawStrokes(canvas, ink, scene.srcW, scene.srcH)
             canvas.restore()
         }
+    }
+
+    // ---- Blur areas (mosaic) ----------------------------------------------------------------
+
+    /** Mosaic cell size as a fraction of the photo's shorter side, so preview and save match. */
+    private const val MOSAIC_CELL = 0.022f
+
+    private val mosaicCache = object : LinkedHashMap<String, Bitmap>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean = size > 24
+    }
+
+    /** The blur area as a tiny bitmap (one pixel per mosaic cell) and where it goes, or null when too small. */
+    private fun mosaicFor(src: Bitmap, s: Stroke): Pair<Bitmap, RectF>? {
+        if (s.points.size < 4) return null
+        val w = src.width
+        val h = src.height
+        val x0 = s.points[0] * w
+        val y0 = s.points[1] * h
+        val x1 = s.points[s.points.size - 2] * w
+        val y1 = s.points[s.points.size - 1] * h
+        val l = min(x0, x1).coerceIn(0f, w.toFloat())
+        val t = min(y0, y1).coerceIn(0f, h.toFloat())
+        val r = max(x0, x1).coerceIn(0f, w.toFloat())
+        val b = max(y0, y1).coerceIn(0f, h.toFloat())
+        val cell = max(1f, min(w, h) * MOSAIC_CELL)
+        // Snap to the cell grid so the cells line up however the area was drawn.
+        val gl = (floor(l / cell) * cell).roundToInt().coerceIn(0, w - 1)
+        val gt = (floor(t / cell) * cell).roundToInt().coerceIn(0, h - 1)
+        val gr = min(w, (ceil(r / cell) * cell).roundToInt())
+        val gb = min(h, (ceil(b / cell) * cell).roundToInt())
+        val pw = gr - gl
+        val ph = gb - gt
+        if (pw < 2 || ph < 2) return null
+        val cols = max(1, (pw / cell).roundToInt()).coerceAtMost(512)
+        val rows = max(1, (ph / cell).roundToInt()).coerceAtMost(512)
+        val key = "${System.identityHashCode(src)}:${w}x$h:$gl,$gt,$pw,$ph"
+        val small = synchronized(mosaicCache) { mosaicCache[key] } ?: run {
+            val sub = Bitmap.createBitmap(src, gl, gt, pw, ph)
+            // Two steps so each cell is close to the average of its pixels.
+            val mid = Bitmap.createScaledBitmap(sub, min(sub.width, cols * 4), min(sub.height, rows * 4), true)
+            val out = Bitmap.createScaledBitmap(mid, cols, rows, true)
+            if (mid !== sub && mid !== out) mid.recycle()
+            if (sub !== src && sub !== out) sub.recycle()
+            synchronized(mosaicCache) { mosaicCache[key] = out }
+            out
+        }
+        return small to RectF(gl.toFloat(), gt.toFloat(), gr.toFloat(), gb.toFloat())
+    }
+
+    private fun drawMosaics(canvas: Canvas, blurs: List<Stroke>, scene: Scene, m: Mat3, base: Paint) {
+        if (blurs.isEmpty()) return
+        val paint = Paint(base).apply { isFilterBitmap = false; isAntiAlias = false }
+        canvas.save()
+        canvas.concat(m.toAndroid())
+        // The mosaic source may be a different size than the source the matrix refers to.
+        val sx = scene.srcW.toFloat() / scene.mosaicSource.width
+        val sy = scene.srcH.toFloat() / scene.mosaicSource.height
+        for (s in blurs) {
+            val (small, rect) = mosaicFor(scene.mosaicSource, s) ?: continue
+            canvas.drawBitmap(small, null, RectF(rect.left * sx, rect.top * sy, rect.right * sx, rect.bottom * sy), paint)
+        }
+        canvas.restore()
     }
 
     // ---- Colour shader -------------------------------------------------------------------
@@ -271,6 +341,10 @@ half4 main(float2 p) {
             }
             val xs = FloatArray(s.points.size / 2) { s.points[it * 2] * srcW }
             val ys = FloatArray(s.points.size / 2) { s.points[it * 2 + 1] * srcH }
+            if (s.pen == Pen.TEXT) {
+                drawText(canvas, s.text.orEmpty(), xs[0], ys[0], width, s.colour)
+                continue
+            }
             when (s.pen) {
                 Pen.ARROW -> drawArrow(canvas, xs.first(), ys.first(), xs.last(), ys.last(), paint)
                 Pen.RECTANGLE -> canvas.drawRect(RectF(min(xs.first(), xs.last()), min(ys.first(), ys.last()), max(xs.first(), xs.last()), max(ys.first(), ys.last())), paint)
@@ -286,6 +360,27 @@ half4 main(float2 p) {
             }
         }
         canvas.restore()
+    }
+
+    /** Bold text centred on (x, y), [size] px tall, with a soft shadow so it reads on any photo. */
+    private fun drawText(canvas: Canvas, text: String, x: Float, y: Float, size: Float, colour: Int) {
+        if (text.isBlank()) return
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = colour
+            textSize = size
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            val light = android.graphics.Color.luminance(colour) > 0.5f
+            setShadowLayer(size * 0.12f, 0f, size * 0.04f, if (light) 0x73000000 else 0x59FFFFFF)
+        }
+        val lines = text.lines()
+        val lineHeight = size * 1.2f
+        val fm = paint.fontMetrics
+        var baseline = y - lineHeight * (lines.size - 1) / 2f - (fm.ascent + fm.descent) / 2f
+        for (line in lines) {
+            canvas.drawText(line, x, baseline, paint)
+            baseline += lineHeight
+        }
     }
 
     private fun smoothPath(xs: FloatArray, ys: FloatArray): Path {
@@ -349,7 +444,7 @@ half4 main(float2 p) {
                 if (region != null) {
                     val sub = if (region.width() == source.width && region.height() == source.height) source
                     else Bitmap.createBitmap(source, region.left, region.top, region.width(), region.height())
-                    val scene = Scene(sub, state, source.width, source.height, region.left, region.top)
+                    val scene = Scene(sub, state, source.width, source.height, region.left, region.top, mosaicSource = source)
                     val tile = if (needsHardware) runCatching {
                         renderHardware(nodeW, nodeH) { c, node -> draw(c, node, scene, outW, outH, x0, y0, nodeW, nodeH) }
                     }.getOrNull() else null

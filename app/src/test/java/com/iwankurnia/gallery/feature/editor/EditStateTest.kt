@@ -76,7 +76,11 @@ class EditStateTest {
             filter = FilterPreset.SILVER,
             filterStrength = 60f,
             geometry = Geometry(NormRect(0.1f, 0.2f, 0.9f, 0.8f), AspectChoice.R4_5, 3, true, 4.5f, -10f, 7f),
-            strokes = listOf(Stroke(Pen.HIGHLIGHTER, 0xFFFFD43B.toInt(), 0.03f, listOf(0.1f, 0.2f, 0.3f, 0.4f))),
+            strokes = listOf(
+                Stroke(Pen.HIGHLIGHTER, 0xFFFFD43B.toInt(), 0.03f, listOf(0.1f, 0.2f, 0.3f, 0.4f)),
+                Stroke(Pen.TEXT, -1, 0.055f, listOf(0.5f, 0.6f), "Sunset, Kota Tua"),
+                Stroke(Pen.BLUR, 0, 0f, listOf(0.1f, 0.1f, 0.3f, 0.2f)),
+            ),
             video = VideoEdit(1000, 5000, true, 2f),
         )
         assertEquals(s, EditState.decode(s.encode()))

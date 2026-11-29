@@ -130,8 +130,9 @@ private fun Modifier.markupInput(c: EditorController, dw: Int, dh: Int): Modifie
         val points = arrayListOf(x0, y0)
         val pen = c.pen
         fun current() = Stroke(pen, c.colour, c.strokeWidth(), if (pen.isShape && points.size > 4) points.take(2) + points.takeLast(2) else points.toList())
-        c.liveStroke = current()
+        if (pen != Pen.TEXT) c.liveStroke = current()
         drag(down.id) { change ->
+            if (pen == Pen.TEXT) return@drag
             change.consume()
             val (x, y) = toSource(change.position)
             if (pen.isShape) {
@@ -140,6 +141,11 @@ private fun Modifier.markupInput(c: EditorController, dw: Int, dh: Int): Modifie
                 points += x; points += y
             }
             c.liveStroke = current()
+        }
+        if (pen == Pen.TEXT) {
+            c.liveStroke = null
+            c.pendingText = x0 to y0
+            return@awaitEachGesture
         }
         if (points.size == 2) { points += x0; points += y0 }
         val stroke = current()

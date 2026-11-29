@@ -33,6 +33,9 @@ val MarkupColours: List<Pair<Int, String>> = listOf(
 /** Stroke widths as a fraction of the photo's shorter side: thin, medium, thick. */
 val MarkupWidths: List<Pair<Float, String>> = listOf(0.005f to "Thin", 0.011f to "Medium", 0.022f to "Thick")
 
+/** Text sizes for the three width choices, as a fraction of the photo's shorter side. */
+val TextSizes: List<Float> = listOf(0.035f, 0.055f, 0.085f)
+
 /** Everything the editor screen shows and changes. One per opened item. */
 @Stable
 class EditorController(val item: MediaItem) {
@@ -60,6 +63,9 @@ class EditorController(val item: MediaItem) {
     var colour by mutableIntStateOf(MarkupColours[0].first)
     var widthIndex by mutableIntStateOf(1)
     var liveStroke: Stroke? by mutableStateOf(null)
+
+    /** Where a Text tap landed (normalised source coordinates) while the text dialog is open. */
+    var pendingText: Pair<Float, Float>? by mutableStateOf(null)
 
     /** Video position for the playhead, ms. */
     var positionMs by mutableFloatStateOf(0f)
@@ -89,6 +95,7 @@ class EditorController(val item: MediaItem) {
     fun strokeWidth(): Float {
         val base = MarkupWidths[widthIndex].first
         return when (pen) {
+            Pen.TEXT -> TextSizes[widthIndex]
             Pen.HIGHLIGHTER -> base * 3f
             Pen.PENCIL -> base * 0.5f
             Pen.ERASER -> base * 2.5f

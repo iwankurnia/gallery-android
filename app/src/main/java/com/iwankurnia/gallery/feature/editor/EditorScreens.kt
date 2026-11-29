@@ -49,6 +49,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -449,7 +452,7 @@ private fun EditorContent(nav: NavController, item: MediaItem) {
                     modifier = Modifier.height(56.dp),
                     enabled = busy == null && (item.isVideo || c.preview != null),
                     colors = ButtonDefaults.buttonColors(),
-                ) { Text(if (item.isVideo) "Export" else "Save", fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+                ) { Text("Save", fontSize = 15.sp, fontWeight = FontWeight.Bold) }
             }
         }
 
@@ -506,6 +509,34 @@ private fun EditorContent(nav: NavController, item: MediaItem) {
             shape = RoundedCornerShape(28.dp),
         )
     }
+    c.pendingText?.let { (x, y) -> TextDialog(onDismiss = { c.pendingText = null }) { words ->
+        c.pendingText = null
+        c.apply(c.state.copy(strokes = c.state.strokes + Stroke(Pen.TEXT, c.colour, c.strokeWidth(), listOf(x, y), words)))
+    } }
+}
+
+/** Markup text: type the words, then they are placed where the photo was tapped. */
+@Composable
+private fun TextDialog(onDismiss: () -> Unit, onAdd: (String) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add text") },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                placeholder = { Text("Type here") },
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+            )
+        },
+        confirmButton = { TextButton(onClick = { onAdd(text.trim()) }, enabled = text.isNotBlank(), shape = CircleShape) { Text("Add") } },
+        dismissButton = { TextButton(onClick = onDismiss, shape = CircleShape) { Text("Cancel") } },
+        shape = RoundedCornerShape(28.dp),
+    )
 }
 
 private fun EditorTab.icon(): ImageVector = when (this) {
