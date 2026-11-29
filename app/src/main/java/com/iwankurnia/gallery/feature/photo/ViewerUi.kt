@@ -170,12 +170,25 @@ internal fun SystemBarsHidden(hidden: Boolean) {
     DisposableEffect(hidden) {
         val window = view.context.findActivity()?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-        if (controller != null) {
-            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            if (hidden) controller.hide(WindowInsetsCompat.Type.systemBars())
-            else controller.show(WindowInsetsCompat.Type.systemBars())
+        // Screens overlap during a navigation transition (viewer -> slideshow), and the one leaving
+        // is disposed last. Count who wants the bars hidden, so a leaving screen can't undo the
+        // arriving screen's choice.
+        if (hidden) BarHiders.count++
+        BarHiders.apply(controller)
+        onDispose {
+            if (hidden) BarHiders.count--
+            BarHiders.apply(controller)
         }
-        onDispose { controller?.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+}
+
+private object BarHiders {
+    var count = 0
+    fun apply(controller: WindowInsetsControllerCompat?) {
+        controller ?: return
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (count > 0) controller.hide(WindowInsetsCompat.Type.systemBars())
+        else controller.show(WindowInsetsCompat.Type.systemBars())
     }
 }
 
