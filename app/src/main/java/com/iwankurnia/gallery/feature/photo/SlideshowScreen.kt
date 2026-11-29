@@ -78,6 +78,15 @@ import kotlin.math.roundToInt
 /** Waits for the live list, then runs the slideshow over its photos (videos are skipped). */
 @Composable
 internal fun SlideshowRoot(nav: NavController, source: MediaSource, startId: Long) {
+    // The slideshow is immersive and looks the same in both modes: white type over the photo's
+    // darkened edges. In light mode dark type would land on dark photo edges, so use the dark palette.
+    com.iwankurnia.gallery.core.ui.GalleryTheme(com.iwankurnia.gallery.core.data.ThemeMode.DARK) {
+        SlideshowContent(nav, source, startId)
+    }
+}
+
+@Composable
+private fun SlideshowContent(nav: NavController, source: MediaSource, startId: Long) {
     val container = appContainer()
     val items by remember(source) { container.resolver.observe(source) }.collectAsState(initial = null)
     val all = items
