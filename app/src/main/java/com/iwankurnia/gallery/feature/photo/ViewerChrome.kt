@@ -1,6 +1,18 @@
 package com.iwankurnia.gallery.feature.photo
 
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.size
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -162,7 +174,7 @@ internal fun ViewerBottomBar(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (videoControls != null) Box(Modifier.padding(horizontal = 16.dp)) { videoControls() }
-            Filmstrip(items, index, onJump)
+            Filmstrip(items, index, onJump, isFavourite, onFavourite, colours)
             Row(
                 Modifier.padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -177,13 +189,6 @@ internal fun ViewerBottomBar(
                     Row(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         val clear = colours.pill.copy(alpha = 0f)
                         CircleButton(Icons.Rounded.IosShare, "Share", onShare, clear, colours.onPill)
-                        CircleButton(
-                            if (isFavourite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            if (isFavourite) "Remove from Favourites" else "Add to Favourites",
-                            onFavourite,
-                            if (isFavourite) MaterialTheme.colorScheme.primaryContainer else clear,
-                            if (isFavourite) MaterialTheme.colorScheme.onPrimaryContainer else colours.onPill,
-                        )
                         CircleButton(Icons.Outlined.Info, "Details", onDetails, clear, colours.onPill)
                         CircleButton(Icons.Rounded.DeleteOutline, "Move to Trash", onTrash, clear, colours.onPill)
                     }
@@ -200,38 +205,89 @@ internal fun ViewerBottomBar(
     }
 }
 
-private const val FILMSTRIP_SIDE = 4
+// Three each side leaves room for the heart and its balancing space on a 360 dp phone.
+private const val FILMSTRIP_SIDE = 3
 
-/** The current photo, wider and outlined, with four neighbours each side. Always centred. */
+/**
+ * The current photo, wider and outlined, with four neighbours each side, and the Favourite heart at
+ * the right end. An equal space on the left keeps the current photo centred. Neighbours that are
+ * favourites carry a small heart.
+ */
 @Composable
-private fun Filmstrip(items: List<MediaItem>, index: Int, onJump: (Int) -> Unit) {
+private fun Filmstrip(
+    items: List<MediaItem>,
+    index: Int,
+    onJump: (Int) -> Unit,
+    isFavourite: Boolean,
+    onFavourite: () -> Unit,
+    colours: ViewerColours,
+) {
     val outline = MaterialTheme.colorScheme.primary
-    Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-        for (d in -FILMSTRIP_SIDE..FILMSTRIP_SIDE) {
-            val i = index + d
-            val item = items.getOrNull(i)
-            if (item == null) {
-                Spacer(Modifier.width(30.dp).height(44.dp))
-                continue
-            }
-            key(item.id) {
-                val current = d == 0
-                val width by animateDpAsState(if (current) 52.dp else 30.dp, label = "thumbWidth")
-                val fade by animateFloatAsState(if (current) 1f else 0.8f, label = "thumbAlpha")
-                val shape = RoundedCornerShape(if (current) 10.dp else 8.dp)
-                MediaThumb(
-                    item,
-                    Modifier
-                        .width(width)
-                        .height(44.dp)
-                        .alpha(fade)
-                        .then(if (current) Modifier.border(2.dp, outline, shape) else Modifier)
-                        .clickable(enabled = !current, onClickLabel = "Show this photo") { onJump(i) },
-                    shape = shape,
-                    showBadges = false,
-                    sizePx = 160,
-                )
-            }
+    val haptics = LocalHapticFeedback.current
+    var pops by remember { mutableIntStateOf(0) }
+    val pop = remember { Animatable(1f) }
+    LaunchedEffect(pops) {
+        if (pops > 0) {
+            pop.snapTo(0.7f)
+            pop.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
         }
     }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Spacer(Modifier.width(FAVOURITE_SIZE))
+        Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+            for (d in -FILMSTRIP_SIDE..FILMSTRIP_SIDE) {
+                val i = index + d
+                val item = items.getOrNull(i)
+                if (item == null) {
+                    Spacer(Modifier.width(30.dp).height(44.dp))
+                    continue
+                }
+                key(item.id) {
+                    val current = d == 0
+                    val width by animateDpAsState(if (current) 52.dp else 30.dp, label = "thumbWidth")
+                    val fade by animateFloatAsState(if (current) 1f else 0.8f, label = "thumbAlpha")
+                    val shape = RoundedCornerShape(if (current) 10.dp else 8.dp)
+                    Box {
+                        MediaThumb(
+                            item,
+                            Modifier
+                                .width(width)
+                                .height(44.dp)
+                                .alpha(fade)
+                                .then(if (current) Modifier.border(2.dp, outline, shape) else Modifier)
+                                .clickable(enabled = !current, onClickLabel = "Show this photo") { onJump(i) },
+                            shape = shape,
+                            showBadges = false,
+                            sizePx = 160,
+                        )
+                        if (!current && item.isFavorite) {
+                            Icon(
+                                Icons.Rounded.Favorite, contentDescription = null, tint = Color.White,
+                                modifier = Modifier.align(Alignment.BottomStart).padding(2.dp).size(10.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        val favContainer = if (isFavourite) MaterialTheme.colorScheme.primaryContainer else colours.pill
+        val favContent = if (isFavourite) MaterialTheme.colorScheme.onPrimaryContainer else colours.onPill
+        CircleButton(
+            if (isFavourite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+            if (isFavourite) "Remove from Favourites" else "Add to Favourites",
+            {
+                haptics.performHapticFeedback(if (isFavourite) HapticFeedbackType.SegmentTick else HapticFeedbackType.Confirm)
+                pops++
+                onFavourite()
+            },
+            favContainer,
+            favContent,
+            modifier = Modifier
+                .graphicsLayer { scaleX = pop.value; scaleY = pop.value }
+                .shadow(8.dp, CircleShape, clip = false),
+            size = FAVOURITE_SIZE,
+        )
+    }
 }
+
+private val FAVOURITE_SIZE = 44.dp
