@@ -54,9 +54,25 @@ object PinHasher {
 /** Wrong-PIN back-off: five free tries, then 30 s, doubling for each further miss, at most 16 min. */
 object PinPolicy {
     const val FREE_TRIES = 5
+    const val MAX_WAIT_MS = 30_000L shl 5
 
     fun lockoutMillis(failures: Int): Long =
         if (failures < FREE_TRIES) 0L else 30_000L shl minOf(failures - FREE_TRIES, 5)
+
+    /**
+     * When the wait after [failures] wrong tries ends, on the elapsed-time clock
+     * (SystemClock.elapsedRealtime), which changing the date and time does not move; 0 = no wait.
+     * [stored] and [storedBoot] are the deadline kept earlier and the boot count it was set in.
+     * That clock starts again at zero on every boot, so after a restart ([boot] differs) the full
+     * wait for [failures] starts again from [now]. The wait left is never longer than that full wait
+     * (itself at most [MAX_WAIT_MS]), whatever was stored, so nothing can lock the owner out longer.
+     */
+    fun waitDeadline(failures: Int, stored: Long, storedBoot: Int, now: Long, boot: Int): Long {
+        val full = lockoutMillis(failures)
+        if (full <= 0L) return 0L
+        val deadline = if (boot != storedBoot) now + full else stored
+        return if (deadline <= now) 0L else minOf(deadline, now + full)
+    }
 }
 
 sealed interface PinResult {

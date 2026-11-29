@@ -81,7 +81,9 @@ import com.iwankurnia.gallery.feature.organise.PillButton
 import com.iwankurnia.gallery.feature.organise.SelectHeader
 import com.iwankurnia.gallery.feature.organise.SelectableGrid
 import com.iwankurnia.gallery.feature.organise.SelectionLogic
+import com.iwankurnia.gallery.feature.organise.TOO_MANY_TO_SHARE
 import com.iwankurnia.gallery.feature.organise.TopScrim
+import com.iwankurnia.gallery.feature.organise.canShare
 import com.iwankurnia.gallery.feature.organise.findActivity
 import com.iwankurnia.gallery.feature.organise.gridPadding
 import com.iwankurnia.gallery.feature.organise.rememberSelectionHaptics
@@ -95,11 +97,55 @@ import kotlinx.coroutines.launch
 internal fun HiddenContent(nav: NavController) {
     val vault = appContainer().vault as EncryptedVault
     val unlocked by vault.unlocked.collectAsState()
+    val unavailable by vault.unavailable.collectAsState()
     if (unlocked) {
         SecureWindow()
-        UnlockedVault(nav, vault)
+        if (unavailable) UnavailableVault(nav, vault) else UnlockedVault(nav, vault)
     } else {
         LockedVault(nav, vault)
+    }
+}
+
+/** The index is there but couldn't be read just now; nothing is lost, and nothing can change until it reads. */
+@Composable
+private fun UnavailableVault(nav: NavController, vault: EncryptedVault) {
+    val scope = rememberCoroutineScope()
+    var trying by remember { mutableStateOf(false) }
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BackButton(onClick = { nav.popBackStack() })
+            Spacer(Modifier.weight(1f))
+            PillButton(
+                "Lock now", icon = Icons.Outlined.Lock, onClick = { vault.lock() },
+                container = scheme.primaryContainer, content = scheme.onPrimaryContainer,
+            )
+        }
+        Column(
+            Modifier.weight(1f).fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterVertically),
+        ) {
+            Box(Modifier.size(132.dp).background(scheme.surfaceContainerHigh, Cookie9), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Shield, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(56.dp))
+            }
+            Text(
+                "Hidden can't open right now. Try again in a moment.",
+                style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 24.dp),
+            )
+        }
+        BigPill(
+            if (trying) "Trying…" else "Try again",
+            enabled = !trying,
+            onClick = {
+                trying = true
+                scope.launch {
+                    try { vault.retryLoad() } finally { trying = false }
+                }
+            },
+            modifier = Modifier.padding(bottom = 12.dp),
+        )
     }
 }
 
@@ -197,6 +243,7 @@ private fun UnlockedVault(nav: NavController, vault: EncryptedVault) {
 
     fun share(list: List<VaultEntry>) {
         if (list.isEmpty()) return
+        if (!canShare(list.size)) { message = TOO_MANY_TO_SHARE; return }
         scope.launch {
             busy = "Getting ${SelectionLogic.items(list.size)} ready…"
             val uris = runCatching { vault.prepareShare(list) }.getOrDefault(emptyList())
@@ -211,10 +258,14 @@ private fun UnlockedVault(nav: NavController, vault: EncryptedVault) {
         if (list.isEmpty()) return
         scope.launch {
             busy = "Unhiding…"
-            val n = vault.unhide(list) { done, total -> busy = "Unhiding $done of $total…" }
+            val n = runCatching { vault.unhide(list) { done, total -> busy = "Unhiding $done of $total…" } }.getOrNull()
             busy = null
             endSelecting()
-            message = if (n == list.size) "${SelectionLogic.items(n)} back in your library." else "Unhid $n of ${list.size}. The rest are still here."
+            message = when (n) {
+                null -> "Couldn't finish unhiding. Anything not back in your library is still here."
+                list.size -> "${SelectionLogic.items(n)} back in your library."
+                else -> "Unhid $n of ${list.size}. The rest are still here."
+            }
         }
     }
 
@@ -333,7 +384,12 @@ private fun UnlockedVault(nav: NavController, vault: EncryptedVault) {
             )
         }
 
-        busy?.let { BusyOverlay(it) }
+        busy?.let {
+            // Back must not cancel an unhide or delete half-way. Composed only while busy, so it is
+            // the newest handler and wins over the viewer's and the selection's.
+            BackHandler {}
+            BusyOverlay(it)
+        }
     }
 
     confirmDelete?.let { list ->
@@ -345,9 +401,11 @@ private fun UnlockedVault(nav: NavController, vault: EncryptedVault) {
             onConfirm = {
                 confirmDelete = null
                 scope.launch {
-                    val n = vault.deleteForGood(list)
+                    busy = "Deleting…"
+                    val n = runCatching { vault.deleteForGood(list) }.getOrNull()
+                    busy = null
                     endSelecting()
-                    message = "Deleted ${SelectionLogic.items(n)} for good."
+                    message = if (n != null) "Deleted ${SelectionLogic.items(n)} for good." else "Couldn't delete these. They are still here; try again in a moment."
                 }
             },
             onDismiss = { confirmDelete = null },

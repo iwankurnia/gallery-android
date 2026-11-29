@@ -8,6 +8,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.MediaStore
 import androidx.exifinterface.media.ExifInterface
+import com.iwankurnia.gallery.core.data.openOriginalStream
 import com.iwankurnia.gallery.core.model.MediaItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -79,7 +80,8 @@ internal object PhotoActions {
         }
         val target = runCatching { resolver.insert(collection, values) }.getOrNull() ?: return@withContext false
         runCatching {
-            resolver.openInputStream(item.uri).use { input ->
+            // The original, so the copy keeps its location (Android strips GPS from a plain read).
+            openOriginalStream(resolver, item.uri).use { input ->
                 resolver.openOutputStream(target).use { output ->
                     requireNotNull(input).copyTo(requireNotNull(output))
                 }

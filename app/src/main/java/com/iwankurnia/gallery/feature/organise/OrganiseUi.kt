@@ -264,9 +264,22 @@ internal fun gridPadding(top: Dp, bottom: Dp): androidx.compose.foundation.layou
     )
 }
 
-/** Opens the system share sheet for content URIs (one: ACTION_SEND, more: ACTION_SEND_MULTIPLE). */
-internal fun shareUris(context: Context, uris: List<Uri>, mimeTypes: List<String>) {
-    if (uris.isEmpty()) return
+/** Biggest share sent in one go (Android's binder limit breaks a few hundred URIs); the same as browse's. */
+internal const val MAX_SHARE = 200
+
+/** What to say instead of sharing more than [MAX_SHARE]; the words browse's share sheet uses. */
+internal const val TOO_MANY_TO_SHARE = "Too many to share at once. Choose up to $MAX_SHARE."
+
+/** Whether [count] items can go to the share sheet in one go. */
+internal fun canShare(count: Int): Boolean = count in 1..MAX_SHARE
+
+/**
+ * Opens the system share sheet for content URIs (one: ACTION_SEND, more: ACTION_SEND_MULTIPLE).
+ * Returns false without launching for none or more than [MAX_SHARE]; callers check [canShare] first
+ * to say why.
+ */
+internal fun shareUris(context: Context, uris: List<Uri>, mimeTypes: List<String>): Boolean {
+    if (!canShare(uris.size)) return false
     val type = when {
         mimeTypes.all { it.startsWith("image/") } -> if (mimeTypes.distinct().size == 1) mimeTypes.first() else "image/*"
         mimeTypes.all { it.startsWith("video/") } -> if (mimeTypes.distinct().size == 1) mimeTypes.first() else "video/*"
@@ -283,6 +296,7 @@ internal fun shareUris(context: Context, uris: List<Uri>, mimeTypes: List<String
     val chooser = Intent.createChooser(send, null).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     if (context !is Activity) chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     context.startActivity(chooser)
+    return true
 }
 
 internal fun Context.findActivity(): Activity? {

@@ -1,6 +1,5 @@
 package com.iwankurnia.gallery.feature.photo
 
-import android.content.Context
 import android.view.MotionEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -60,11 +59,11 @@ import com.iwankurnia.gallery.core.data.ExifReader
 import com.iwankurnia.gallery.core.data.LatLon
 import com.iwankurnia.gallery.core.data.MediaRequester
 import com.iwankurnia.gallery.core.model.MediaItem
+import com.iwankurnia.gallery.core.ui.configureOsm
 import com.iwankurnia.gallery.core.ui.formatBytes
 import com.iwankurnia.gallery.core.ui.formatDuration
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.CustomZoomButtonsController
@@ -278,12 +277,6 @@ private fun LocationCard(
     }
 }
 
-private fun configureOsmdroid(context: Context) {
-    val config = Configuration.getInstance()
-    config.load(context, context.getSharedPreferences("osmdroid", Context.MODE_PRIVATE))
-    config.userAgentValue = context.packageName
-}
-
 /** A small, still map with a pin. Only tiles are fetched (coordinates only); off when maps are off. */
 @Composable
 private fun MapPreview(location: LatLon, online: Boolean, onClick: () -> Unit) {
@@ -298,7 +291,7 @@ private fun MapPreview(location: LatLon, online: Boolean, onClick: () -> Unit) {
         if (online) {
             AndroidView(
                 factory = { ctx ->
-                    configureOsmdroid(ctx.applicationContext)
+                    configureOsm(ctx)
                     // Touches pass through to the sheet; the map itself never pans.
                     object : MapView(ctx) {
                         override fun dispatchTouchEvent(event: MotionEvent?): Boolean = false

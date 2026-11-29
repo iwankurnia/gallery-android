@@ -12,13 +12,17 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.MediaStore
+import android.provider.Settings
 import android.util.Log
 import android.util.LruCache
+import com.iwankurnia.gallery.core.data.EditOriginals
 import com.iwankurnia.gallery.core.data.HiddenVault
+import com.iwankurnia.gallery.core.data.openOriginalStream
 import com.iwankurnia.gallery.core.model.MediaItem
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,10 +33,13 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
+import java.io.EOFException
 import java.io.File
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.UUID
+import javax.crypto.AEADBadTagException
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * The Hidden vault: photos and videos moved out of MediaStore into app-private storage, encrypted
@@ -51,6 +58,8 @@ class EncryptedVault(context: Context) : HiddenVault {
     private val mutex = Mutex()
     private val loaded = CompletableDeferred<Unit>()
     private val decodeLimit = Semaphore(3)
+    /** Big photos decode one at a time: their whole encoded bytes sit in memory while ImageDecoder runs. */
+    private val bigDecodeLimit = Semaphore(1)
     private val pins = app.getSharedPreferences("hidden_vault_pin", Context.MODE_PRIVATE)
 
     private val _entries = MutableStateFlow<List<VaultEntry>>(emptyList())
@@ -66,16 +75,26 @@ class EncryptedVault(context: Context) : HiddenVault {
     private val _hasPin = MutableStateFlow(pins.contains(K_HASH))
     val hasPin: StateFlow<Boolean> = _hasPin.asStateFlow()
 
+    private val _unavailable = MutableStateFlow(false)
+    /**
+     * True while the index is on disk but could not be read just now (a Keystore or storage hiccup).
+     * Nothing can be hidden or changed until it reads again ([retryLoad]); the file is left as it is.
+     */
+    val unavailable: StateFlow<Boolean> = _unavailable.asStateFlow()
+
     private val thumbs = object : LruCache<String, Bitmap>(24 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount / 1024
     }
 
     init {
         scope.launch {
-            dir.listFiles { f -> f.name.endsWith(".tmp") }?.forEach { it.delete() }
-            wipeDecryptedCopies()
-            load()
-            loaded.complete(Unit)
+            try {
+                dir.listFiles { f -> f.name.endsWith(".tmp") }?.forEach { it.delete() }
+                wipeDecryptedCopies()
+                load()
+            } finally {
+                loaded.complete(Unit)
+            }
         }
         (app as? Application)?.registerActivityLifecycleCallbacks(AutoLock())
     }
@@ -100,27 +119,42 @@ class EncryptedVault(context: Context) : HiddenVault {
     /** Checks the PIN without unlocking (Change PIN); wrong tries count towards the wait. */
     suspend fun verifyPin(pin: String): PinResult = checkPin(pin, unlock = false)
 
+    /**
+     * The wait after wrong tries runs on the elapsed-time clock, which changing the date and time in
+     * Settings does not move; see [PinPolicy.waitDeadline] for restarts. [PinResult.Wait] still carries
+     * a wall-clock time, only for the countdown on screen.
+     */
     private suspend fun checkPin(pin: String, unlock: Boolean): PinResult = withContext(Dispatchers.Default) {
-        val now = System.currentTimeMillis()
-        val until = pins.getLong(K_UNTIL, 0L)
-        if (until > now) return@withContext PinResult.Wait(until)
+        val now = SystemClock.elapsedRealtime()
+        val boot = bootCount()
+        val fails = pins.getInt(K_FAILS, 0)
+        val deadline = PinPolicy.waitDeadline(fails, pins.getLong(K_DEADLINE, 0L), pins.getInt(K_BOOT, boot), now, boot)
+        if (deadline > now) {
+            // Stored back: after a restart the wait has just started again and must count down from here.
+            pins.edit().putLong(K_DEADLINE, deadline).putInt(K_BOOT, boot).apply()
+            return@withContext PinResult.Wait(System.currentTimeMillis() + (deadline - now))
+        }
         val stored = pins.getString(K_HASH, null) ?: return@withContext PinResult.Wrong(PinPolicy.FREE_TRIES)
         if (PinHasher.verify(pin, stored)) {
-            pins.edit().putInt(K_FAILS, 0).putLong(K_UNTIL, 0L).apply()
+            pins.edit().putInt(K_FAILS, 0).remove(K_DEADLINE).remove(K_BOOT).remove(K_UNTIL_OLD).apply()
             if (unlock) _unlocked.value = true
             PinResult.Ok
         } else {
-            val fails = pins.getInt(K_FAILS, 0) + 1
-            val wait = PinPolicy.lockoutMillis(fails)
-            pins.edit().putInt(K_FAILS, fails).putLong(K_UNTIL, if (wait > 0) now + wait else 0L).apply()
-            if (wait > 0) PinResult.Wait(now + wait) else PinResult.Wrong(PinPolicy.FREE_TRIES - fails)
+            val missed = fails + 1
+            val wait = PinPolicy.lockoutMillis(missed)
+            pins.edit().putInt(K_FAILS, missed).putLong(K_DEADLINE, if (wait > 0) now + wait else 0L)
+                .putInt(K_BOOT, boot).remove(K_UNTIL_OLD).apply()
+            if (wait > 0) PinResult.Wait(System.currentTimeMillis() + wait) else PinResult.Wrong(PinPolicy.FREE_TRIES - missed)
         }
     }
+
+    /** Settings.Global.BOOT_COUNT: tells a restart (elapsed time back to zero) apart from time passing. */
+    private fun bootCount(): Int = runCatching { Settings.Global.getInt(app.contentResolver, Settings.Global.BOOT_COUNT, -1) }.getOrDefault(-1)
 
     /** Sets the first PIN (only when none exists) and unlocks. */
     suspend fun createPin(pin: String): Boolean = withContext(Dispatchers.Default) {
         if (_hasPin.value || !PinHasher.isValid(pin)) return@withContext false
-        pins.edit().putString(K_HASH, PinHasher.hash(pin)).putInt(K_FAILS, 0).putLong(K_UNTIL, 0L).commit()
+        pins.edit().putString(K_HASH, PinHasher.hash(pin)).putInt(K_FAILS, 0).remove(K_DEADLINE).remove(K_BOOT).remove(K_UNTIL_OLD).commit()
         _hasPin.value = true
         _unlocked.value = true
         true
@@ -175,16 +209,77 @@ class EncryptedVault(context: Context) : HiddenVault {
 
     // ---- index ------------------------------------------------------------------------------
 
+    /**
+     * Reads the index. Runs once at start, then only from [retryLoad] (under [mutex]).
+     *
+     * Only an index that can never be read is set aside (renamed, and the vault starts empty): a
+     * failed authentication tag (wrong key, damaged file) or a file that isn't a valid index. Any
+     * other error (the Keystore or storage having a bad moment) leaves the file untouched and marks
+     * the vault unavailable, so a hiccup can't make everything hidden disappear.
+     */
     private fun load() {
-        if (!indexFile.exists()) return
-        try {
-            val index = VaultIndexCodec.decode(crypto.decryptBytes(indexFile.readBytes()).decodeToString())
-            publish(index.entries)
-        } catch (e: Exception) {
-            // Without the Keystore key nothing in here can be read again; keep the file aside, start fresh.
-            Log.e(TAG, "Vault index unreadable", e)
-            indexFile.renameTo(File(dir, "index.unreadable-${System.currentTimeMillis()}"))
+        if (!indexFile.exists()) {
+            _unavailable.value = false
+            return
         }
+        val bytes = try {
+            indexFile.readBytes()
+        } catch (e: Exception) {
+            markUnavailable(e)
+            return
+        }
+        val index = try {
+            VaultIndexCodec.decode(crypto.decryptBytes(bytes).decodeToString())
+        } catch (e: AEADBadTagException) {
+            setIndexAside(e)
+            return
+        } catch (e: IOException) {
+            // Decrypted from memory, so an IOException is the file's own shape (header, truncation).
+            setIndexAside(e)
+            return
+        } catch (e: IllegalArgumentException) {
+            // Decrypted fine but not a valid index (SerializationException is one of these).
+            setIndexAside(e)
+            return
+        } catch (e: Exception) {
+            markUnavailable(e)
+            return
+        }
+        _unavailable.value = false
+        publish(index.entries)
+        deleteOrphans(index.entries)
+    }
+
+    private fun markUnavailable(e: Exception) {
+        Log.w(TAG, "Vault index could not be opened just now; leaving it as it is", e)
+        _unavailable.value = true
+    }
+
+    private fun setIndexAside(e: Exception) {
+        // Without the right key nothing in here can be read again; keep the file aside, start fresh.
+        Log.e(TAG, "Vault index unreadable; setting it aside", e)
+        indexFile.renameTo(File(dir, "$BROKEN_PREFIX${System.currentTimeMillis()}"))
+        _unavailable.value = false
+    }
+
+    /**
+     * Removes encrypted files the index doesn't list (left by a hide that stopped half-way). Skipped
+     * while an index that was set aside is still here: its files may be wanted by whoever recovers it.
+     */
+    private fun deleteOrphans(entries: List<VaultEntry>) {
+        val names = dir.list() ?: return
+        if (names.any { it.startsWith(BROKEN_PREFIX) || it.startsWith("index.unreadable-") }) return
+        val listed = entries.mapTo(HashSet()) { "${it.id}.bin" }
+        names.filter { it.endsWith(".bin") && it != indexFile.name && it !in listed }.forEach { name ->
+            Log.i(TAG, "Removing a vault file the index doesn't list")
+            File(dir, name).delete()
+        }
+    }
+
+    /** Hidden's "Try again" when the index could not be opened. */
+    suspend fun retryLoad() = withContext(Dispatchers.IO) {
+        loaded.await()
+        mutex.withLock { if (_unavailable.value) load() }
     }
 
     private fun publish(list: List<VaultEntry>) {
@@ -195,6 +290,8 @@ class EncryptedVault(context: Context) : HiddenVault {
 
     /** Caller holds [mutex]. */
     private fun save(list: List<VaultEntry>) {
+        // While the index can't be read, the list here is empty: saving would replace every hidden item.
+        check(!_unavailable.value) { "Hidden can't open right now" }
         val tmp = File(dir, "index.bin.tmp")
         tmp.writeBytes(crypto.encryptBytes(VaultIndexCodec.encode(VaultIndex(entries = list)).encodeToByteArray()))
         if (!tmp.renameTo(indexFile)) throw java.io.IOException("Could not save the vault index")
@@ -219,35 +316,64 @@ class EncryptedVault(context: Context) : HiddenVault {
     ): Int {
         if (items.isEmpty()) return 0
         loaded.await()
-        val copied = withContext(Dispatchers.IO) {
+        check(!_unavailable.value) { "Hidden can't open right now" }
+        // Copying and recording run as one step that cancelling can't split: otherwise encrypted
+        // files could be left behind that no index entry points to.
+        val copied = withContext(Dispatchers.IO + NonCancellable) {
             val out = ArrayList<Pair<MediaItem, VaultEntry>>()
             items.forEachIndexed { i, item ->
                 encryptCopy(item)?.let { out += item to it }
                 onProgress?.invoke(i + 1, items.size)
             }
+            if (out.isNotEmpty()) {
+                try {
+                    mutex.withLock { save(_entries.value + out.map { it.second }) }
+                } catch (e: Exception) {
+                    out.forEach { fileOf(it.second.id).delete() }
+                    throw e
+                }
+            }
             out
         }
         if (copied.isEmpty()) return 0
-        val newEntries = copied.map { it.second }
-        withContext(Dispatchers.IO) { mutex.withLock { save(_entries.value + newEntries) } }
 
-        val allowed = runCatching { requestDelete(copied.map { it.first }) }.getOrDefault(false)
-        if (!allowed) {
-            withContext(Dispatchers.IO) {
-                val ids = newEntries.map { it.id }.toSet()
+        val allowed = try {
+            requestDelete(copied.map { it.first })
+        } catch (e: CancellationException) {
+            // The system dialog may still be answered after this: keep the copies rather than risk
+            // losing both. At worst a photo is in the library and in Hidden.
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Delete request failed", e)
+            false
+        }
+        val hidden = if (allowed) copied else withContext(Dispatchers.IO) {
+            // Big selections are asked in several requests; any that went through before a refusal
+            // already deleted their originals. Keep the copies of whatever has left the library.
+            val (stillThere, gone) = copied.partition { stillInLibrary(it.first.uri) }
+            if (stillThere.isNotEmpty()) {
+                val ids = stillThere.map { it.second.id }.toSet()
                 mutex.withLock { save(_entries.value.filterNot { it.id in ids }) }
                 ids.forEach { fileOf(it).delete() }
             }
-            return 0
+            gone
         }
-        return copied.size
+        // The editor's plain-text original of an edited photo must not outlive its hiding.
+        if (hidden.isNotEmpty()) withContext(Dispatchers.IO) { runCatching { EditOriginals.discard(app, hidden.map { it.first.id }) } }
+        return hidden.size
     }
+
+    /** Whether [uri] is still in the library. Unsure counts as gone, so a copy is never thrown away by mistake. */
+    private fun stillInLibrary(uri: Uri): Boolean = runCatching {
+        app.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns._ID), null, null)?.use { it.moveToFirst() } ?: false
+    }.getOrDefault(false)
 
     private fun encryptCopy(item: MediaItem): VaultEntry? {
         val id = UUID.randomUUID().toString()
         val tmp = File(dir, "$id.bin.tmp")
         return try {
-            val plainBytes = app.contentResolver.openInputStream(item.uri)?.use { input ->
+            // The original, so a photo keeps its location when it is unhidden later.
+            val plainBytes = openOriginalStream(app.contentResolver, item.uri)?.use { input ->
                 tmp.outputStream().buffered(256 * 1024).use { crypto.encrypt(input, it) }
             } ?: return null
             // Verify: the size must match the plaintext we read, and the first segment must decrypt.
@@ -341,7 +467,7 @@ class EncryptedVault(context: Context) : HiddenVault {
     suspend fun thumbnail(entry: VaultEntry, sizePx: Int = 360): Bitmap? {
         cachedThumbnail(entry)?.let { return it }
         if (!_unlocked.value) return null
-        val bmp = decodeLimit.withPermit { withContext(Dispatchers.IO) { decode(entry, sizePx, crop = true) } }
+        val bmp = decodePermit(entry) { withContext(Dispatchers.IO) { decode(entry, sizePx, crop = true) } }
         if (bmp != null && _unlocked.value) thumbs.put(entry.id, bmp)
         return bmp
     }
@@ -349,15 +475,17 @@ class EncryptedVault(context: Context) : HiddenVault {
     /** A screen-sized bitmap for the viewer (not cached). */
     suspend fun fullImage(entry: VaultEntry, maxSidePx: Int = 2560): Bitmap? {
         if (!_unlocked.value) return null
-        return decodeLimit.withPermit { withContext(Dispatchers.IO) { decode(entry, maxSidePx, crop = false) } }
+        return decodePermit(entry) { withContext(Dispatchers.IO) { decode(entry, maxSidePx, crop = false) } }
     }
+
+    private suspend fun <T> decodePermit(entry: VaultEntry, block: suspend () -> T): T =
+        // The big-file permit first, so big photos waiting their turn don't hold the shared permits.
+        if (!entry.isVideo && entry.sizeBytes > BIG_DECODE_BYTES) bigDecodeLimit.withPermit { decodeLimit.withPermit { block() } }
+        else decodeLimit.withPermit { block() }
 
     private fun decode(entry: VaultEntry, target: Int, crop: Boolean): Bitmap? = runCatching {
         if (entry.isVideo) videoFrame(entry, target) else {
-            val bytes = ByteArrayOutputStream(entry.sizeBytes.coerceIn(1024, 64L * 1024 * 1024).toInt()).also { out ->
-                fileOf(entry.id).inputStream().use { crypto.decrypt(it).use { s -> s.copyTo(out, 128 * 1024) } }
-            }.toByteArray()
-            ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(readPlain(entry)))) { decoder, info, _ ->
                 val w = info.size.width
                 val h = info.size.height
                 // Grid: shortest side reaches the target. Viewer: longest side fits within it.
@@ -369,6 +497,22 @@ class EncryptedVault(context: Context) : HiddenVault {
             }
         }
     }.onFailure { Log.w(TAG, "Could not decode ${entry.id}", it) }.getOrNull()
+
+    /**
+     * The whole plaintext in one array of exactly its size (known from the file length), filled once:
+     * no growing buffer and no second copy, so a big photo needs its size in memory once, not twice.
+     */
+    private fun readPlain(entry: VaultEntry): ByteArray = crypto.openRandom(fileOf(entry.id)).use { r ->
+        if (r.size > Int.MAX_VALUE - 16) throw IOException("Too big to decode")
+        val out = ByteArray(r.size.toInt())
+        var pos = 0
+        while (pos < out.size) {
+            val n = r.readAt(pos.toLong(), out, pos, out.size - pos)
+            if (n <= 0) throw EOFException("Vault file is truncated")
+            pos += n
+        }
+        out
+    }
 
     /** A frame from an encrypted video, read through [MediaDataSource] so no plain copy touches the disk. */
     private fun videoFrame(entry: VaultEntry, target: Int): Bitmap? {
@@ -421,7 +565,12 @@ class EncryptedVault(context: Context) : HiddenVault {
         const val TAG = "HiddenVault"
         const val K_HASH = "pinHash"
         const val K_FAILS = "fails"
-        const val K_UNTIL = "lockedUntil"
+        /** The old wall-clock wait (a changed clock skipped it); removed on the next PIN check. */
+        const val K_UNTIL_OLD = "lockedUntil"
+        const val K_DEADLINE = "waitDeadlineElapsed"
+        const val K_BOOT = "waitBootCount"
         const val GRACE_MS = 120_000L
+        const val BROKEN_PREFIX = "index.bin.broken-"
+        const val BIG_DECODE_BYTES = 16L * 1024 * 1024
     }
 }

@@ -82,11 +82,11 @@ class SettingsStore(private val context: Context) {
  * The user's albums, stored as albums.json in the app's private files. Survives app updates; lost
  * on uninstall (the manifest sets hasFragileUserData so Android offers to keep it).
  */
-class AlbumStore(context: Context) {
-    private val file = File(context.filesDir, "albums.json")
+class AlbumStore internal constructor(private val file: File, private val scope: CoroutineScope) {
+    constructor(context: Context) : this(File(context.filesDir, "albums.json"), CoroutineScope(SupervisorJob() + Dispatchers.IO))
+
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
     private val mutex = Mutex()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _albums = MutableStateFlow(load())
     val albums: StateFlow<List<Album>> = _albums.asStateFlow()
 
@@ -94,18 +94,26 @@ class AlbumStore(context: Context) {
         if (file.exists()) json.decodeFromString(ListSerializer(Album.serializer()), file.readText()) else emptyList()
     }.getOrDefault(emptyList())
 
-    private fun save(list: List<Album>) {
+    /**
+     * Writes the list as it is when the write runs, not when it was asked for: writes can start in
+     * any order on the IO pool, and each one taking the newest list means the last to run is right.
+     */
+    private fun save() {
         scope.launch {
             mutex.withLock {
-                val tmp = File(file.parentFile, "albums.json.tmp")
-                tmp.writeText(json.encodeToString(ListSerializer(Album.serializer()), list))
-                tmp.renameTo(file)
+                runCatching {
+                    val tmp = File(file.absoluteFile.parentFile, "albums.json.tmp")
+                    tmp.writeText(json.encodeToString(ListSerializer(Album.serializer()), _albums.value))
+                    tmp.renameTo(file)
+                }
             }
         }
     }
 
+    /** update{} may run [block] more than once; the write is launched once, after it has settled. */
     private fun change(block: (List<Album>) -> List<Album>) {
-        _albums.update { block(it).also(::save) }
+        _albums.update(block)
+        save()
     }
 
     fun byId(id: String): Album? = _albums.value.firstOrNull { it.id == id }

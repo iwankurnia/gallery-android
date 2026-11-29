@@ -8,8 +8,11 @@ import android.net.Uri
 import android.provider.MediaStore
 import android.util.Size
 import androidx.exifinterface.media.ExifInterface
+import com.iwankurnia.gallery.core.data.EditOriginals
+import com.iwankurnia.gallery.core.data.openOriginalStream
 import com.iwankurnia.gallery.core.model.MediaItem
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -21,7 +24,8 @@ import kotlin.math.sqrt
  * editor reopens non-destructively and "Revert to original" can put the original back.
  */
 class EditStore(context: Context) {
-    private val dir = File(context.filesDir, "originals").apply { mkdirs() }
+    // Shared with core (EditOriginals) so hiding, deleting for good and the start-up prune can clear it.
+    private val dir = EditOriginals.dir(context).apply { mkdirs() }
 
     fun originalFile(id: Long) = File(dir, id.toString())
     private fun stateFile(id: Long) = File(dir, "$id.json")
@@ -42,7 +46,7 @@ class EditStore(context: Context) {
         if (hasOriginal(item.id)) return true
         val tmp = File(dir, "${item.id}.tmp")
         val ok = runCatching {
-            openOriginal(context, item.uri)?.use { input -> tmp.outputStream().use { input.copyTo(it) } } != null
+            openOriginalStream(context.contentResolver, item.uri)?.use { input -> tmp.outputStream().use { input.copyTo(it) } } != null
         }.getOrDefault(false)
         return ok && tmp.length() > 0 && tmp.renameTo(originalFile(item.id))
     }
@@ -51,13 +55,6 @@ class EditStore(context: Context) {
         originalFile(id).delete()
         stateFile(id).delete()
     }
-}
-
-/** Opens the photo with its location intact when the app may read it. */
-internal fun openOriginal(context: Context, uri: Uri): InputStream? {
-    val original = runCatching { MediaStore.setRequireOriginal(uri) }.getOrNull()
-    return original?.let { runCatching { context.contentResolver.openInputStream(it) }.getOrNull() }
-        ?: context.contentResolver.openInputStream(uri)
 }
 
 /** Decoding, encoding, EXIF and MediaStore writes for the editor. All blocking: call on Dispatchers.IO. */
@@ -105,7 +102,18 @@ object EditSaver {
             else -> "webp"
         }
         val file = File.createTempFile("edit-", ".$ext", context.cacheDir)
-        file.outputStream().buffered().use { bitmap.compress(format, JPEG_QUALITY, it) }
+        // A failed encode leaves an empty or partial file; never let that reach writeInto (it would
+        // truncate the photo). Throwing is enough: every caller reports the failure.
+        val encoded = try {
+            file.outputStream().buffered().use { bitmap.compress(format, JPEG_QUALITY, it) }
+        } catch (e: Exception) {
+            file.delete()
+            throw e
+        }
+        if (!encoded || file.length() == 0L) {
+            file.delete()
+            throw IOException("The edited photo could not be encoded")
+        }
         return file
     }
 

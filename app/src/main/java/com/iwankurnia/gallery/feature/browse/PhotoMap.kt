@@ -1,7 +1,6 @@
 package com.iwankurnia.gallery.feature.browse
 
 import android.annotation.SuppressLint
-import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -42,10 +41,10 @@ import com.iwankurnia.gallery.core.data.LatLon
 import com.iwankurnia.gallery.core.model.MediaItem
 import com.iwankurnia.gallery.core.ui.LocalIsDark
 import com.iwankurnia.gallery.core.ui.MediaThumb
+import com.iwankurnia.gallery.core.ui.configureOsm
 import com.iwankurnia.gallery.core.ui.formatCount
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.osmdroid.config.Configuration
 import org.osmdroid.events.MapListener
 import org.osmdroid.events.ScrollEvent
 import org.osmdroid.events.ZoomEvent
@@ -55,7 +54,6 @@ import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.TilesOverlay
-import java.io.File
 import kotlin.math.floor
 
 /** Every photo with a location, newest first, as clustering input. */
@@ -78,21 +76,6 @@ internal fun rememberGeoPoints(): Pair<List<GeoPt>, Map<Long, MediaItem>>? {
         }
     }
     return state.value
-}
-
-private var osmConfigured = false
-
-/** osmdroid setup: our User-Agent (OSM tile policy) and the tile cache under the app's cache dir. */
-internal fun configureOsm(context: Context) {
-    if (osmConfigured) return
-    val app = context.applicationContext
-    val config = Configuration.getInstance()
-    config.load(app, app.getSharedPreferences("osmdroid", Context.MODE_PRIVATE))
-    config.userAgentValue = "com.iwankurnia.gallery"
-    val base = File(app.cacheDir, "osmdroid")
-    config.osmdroidBasePath = base
-    config.osmdroidTileCache = File(base, "tiles")
-    osmConfigured = true
 }
 
 /** Camera state the caller can steer. */

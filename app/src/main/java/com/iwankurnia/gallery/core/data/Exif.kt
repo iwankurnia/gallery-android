@@ -5,7 +5,6 @@ import android.location.Address
 import android.location.Geocoder
 import android.net.Uri
 import android.os.Build
-import android.provider.MediaStore
 import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -42,10 +41,7 @@ object ExifReader {
     /** Reads EXIF from a content uri. Asks for the original so GPS isn't redacted (needs ACCESS_MEDIA_LOCATION). */
     suspend fun read(context: Context, uri: Uri): ExifDetails? = withContext(Dispatchers.IO) {
         runCatching {
-            val original = runCatching { MediaStore.setRequireOriginal(uri) }.getOrDefault(uri)
-            val stream = runCatching { context.contentResolver.openInputStream(original) }.getOrNull()
-                ?: context.contentResolver.openInputStream(uri)
-            stream?.use { s ->
+            openOriginalStream(context.contentResolver, uri)?.use { s ->
                 val e = ExifInterface(s)
                 val ll = e.latLong
                 ExifDetails(
@@ -92,8 +88,12 @@ class PlaceNames(private val context: Context, private val settings: SettingsSto
         val name = compose(area, city).ifEmpty { address.countryName ?: "" }
         mutex.withLock {
             cache[key(p)] = name
-            runCatching {
-                file.writeText(json.encodeToString(MapSerializer(String.serializer(), String.serializer()), cache))
+            val snapshot = cache.toMap()
+            // Callers are often on the main thread; the cache file grows with every place seen.
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    file.writeText(json.encodeToString(MapSerializer(String.serializer(), String.serializer()), snapshot))
+                }
             }
         }
         return name.ifEmpty { null }

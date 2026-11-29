@@ -1,5 +1,6 @@
 package com.iwankurnia.gallery.feature.organise
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -71,10 +72,27 @@ internal fun SelectContent(nav: NavController, source: MediaSource, mode: String
         if (chosen.isEmpty()) return
         scope.launch {
             busy = "Hiding ${SelectionLogic.items(chosen.size)}…"
-            val n = vault.hide(chosen, { requester.deleteForGood(it) }) { done, total -> busy = "Hiding $done of $total…" }
+            val result = runCatching {
+                vault.hide(chosen, { requester.deleteForGood(it) }) { done, total -> busy = "Hiding $done of $total…" }
+            }
             busy = null
-            if (n > 0) nav.popBackStack() else message = "Nothing was hidden. The originals are still in your library."
+            val n = result.getOrNull()
+            if (n != null && n > 0) {
+                nav.popBackStack()
+                return@launch
+            }
+            message = when {
+                n != null -> "Nothing was hidden. The originals are still in your library."
+                vault.unavailable.value -> "Hidden can't open right now. Try again in a moment."
+                else -> "Couldn't hide these. The originals are still in your library."
+            }
         }
+    }
+
+    fun shareChosen() {
+        val c = chosen()
+        if (!canShare(c.size)) { message = TOO_MANY_TO_SHARE; return }
+        shareUris(context, c.map { it.uri }, c.map { it.mimeType })
     }
 
     val title = when {
@@ -137,10 +155,7 @@ internal fun SelectContent(nav: NavController, source: MediaSource, mode: String
             } else {
                 val any = count > 0
                 FloatingPill(Modifier.fillMaxWidth()) {
-                    PillAction(Icons.Rounded.IosShare, "Share", enabled = any, onClick = {
-                        val c = chosen()
-                        shareUris(context, c.map { it.uri }, c.map { it.mimeType })
-                    })
+                    PillAction(Icons.Rounded.IosShare, "Share", enabled = any, onClick = { shareChosen() })
                     PillAction(Icons.Rounded.AddPhotoAlternate, "Album", enabled = any, onClick = { chooser = true })
                     PillAction(Icons.Outlined.Lock, "Hide", enabled = any, onClick = { hideChosen() })
                     PillAction(
@@ -154,7 +169,11 @@ internal fun SelectContent(nav: NavController, source: MediaSource, mode: String
             }
         }
 
-        busy?.let { BusyOverlay(it) }
+        busy?.let {
+            // Back must not cancel a hide half-way. Composed only while busy, so it is the newest handler.
+            BackHandler {}
+            BusyOverlay(it)
+        }
     }
 
     if (chooser) {

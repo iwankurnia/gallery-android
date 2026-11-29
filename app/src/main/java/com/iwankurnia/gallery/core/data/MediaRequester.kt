@@ -3,6 +3,7 @@ package com.iwankurnia.gallery.core.data
 import android.app.Activity
 import android.app.PendingIntent
 import android.content.ContentResolver
+import android.net.Uri
 import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -34,17 +35,40 @@ class MediaRequester internal constructor(
         return done.await()
     }
 
+    /**
+     * One system request per [MAX_PER_REQUEST] items, one after another: a single request for
+     * thousands of URIs is too big for Android (it fails instead of asking). False at the first
+     * refusal or failure; batches before it have already gone through.
+     */
+    private suspend fun request(items: List<MediaItem>, create: (List<Uri>) -> PendingIntent): Boolean =
+        askInBatches(items.map { it.uri }, MAX_PER_REQUEST) { batch ->
+            val pi = runCatching { create(batch) }.getOrNull() ?: return@askInBatches false
+            run(pi)
+        }
+
     suspend fun trash(items: List<MediaItem>, trash: Boolean = true): Boolean =
-        items.isNotEmpty() && run(MediaStore.createTrashRequest(resolver, items.map { it.uri }, trash))
+        request(items) { MediaStore.createTrashRequest(resolver, it, trash) }
 
     suspend fun favourite(items: List<MediaItem>, favourite: Boolean): Boolean =
-        items.isNotEmpty() && run(MediaStore.createFavoriteRequest(resolver, items.map { it.uri }, favourite))
+        request(items) { MediaStore.createFavoriteRequest(resolver, it, favourite) }
 
     suspend fun deleteForGood(items: List<MediaItem>): Boolean =
-        items.isNotEmpty() && run(MediaStore.createDeleteRequest(resolver, items.map { it.uri }))
+        request(items) { MediaStore.createDeleteRequest(resolver, it) }
 
     suspend fun write(items: List<MediaItem>): Boolean =
-        items.isNotEmpty() && run(MediaStore.createWriteRequest(resolver, items.map { it.uri }))
+        request(items) { MediaStore.createWriteRequest(resolver, it) }
+
+    companion object {
+        /** Most URIs in one system request; well below the size where Android's call breaks. */
+        const val MAX_PER_REQUEST = 500
+    }
+}
+
+/** Runs [ask] for each batch of at most [size] items, in order; stops with false at the first false. */
+internal suspend fun <T> askInBatches(items: List<T>, size: Int, ask: suspend (List<T>) -> Boolean): Boolean {
+    if (items.isEmpty()) return false
+    for (batch in items.chunked(size)) if (!ask(batch)) return false
+    return true
 }
 
 @Composable

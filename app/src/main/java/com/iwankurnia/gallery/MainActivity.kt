@@ -102,7 +102,11 @@ private fun MediaAccessGate(content: @Composable () -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
         val obs = LifecycleEventObserver { _, e ->
-            if (e == Lifecycle.Event.ON_RESUME) granted = hasFullAccess(context) || hasPartialAccess(context)
+            if (e == Lifecycle.Event.ON_RESUME) {
+                granted = hasFullAccess(context) || hasPartialAccess(context)
+                // What the app may see can change while it is away (Android 14+ "selected photos").
+                if (granted) context.container.media.refresh()
+            }
         }
         lifecycle.addObserver(obs)
         onDispose { lifecycle.removeObserver(obs) }

@@ -83,6 +83,7 @@ import androidx.navigation.NavController
 import coil3.SingletonImageLoader
 import com.iwankurnia.gallery.appContainer
 import com.iwankurnia.gallery.core.data.SaveMode
+import com.iwankurnia.gallery.core.data.openOriginalStream
 import com.iwankurnia.gallery.core.data.rememberMediaRequester
 import com.iwankurnia.gallery.core.model.MediaItem
 import kotlinx.coroutines.Dispatchers
@@ -221,7 +222,7 @@ private fun EditorContent(nav: NavController, item: MediaItem) {
                     val src = EditSaver.decode(context, item, kept, null)
                     val out = EditRenderer.renderFull(src, state)
                     src.recycle()
-                    val u = EditSaver.saveAsCopy(context, item, out) { kept?.inputStream() ?: openOriginal(context, item.uri) }
+                    val u = EditSaver.saveAsCopy(context, item, out) { kept?.inputStream() ?: openOriginalStream(context.contentResolver, item.uri) }
                     out.recycle()
                     u
                 }.getOrNull()

@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.util.Log
 import com.iwankurnia.gallery.core.model.Bucket
 import com.iwankurnia.gallery.core.model.MediaItem
 import kotlinx.coroutines.CoroutineScope
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.stateIn
 
 /**
@@ -32,15 +34,18 @@ class MediaRepository(private val context: Context) {
     private val resolver: ContentResolver = context.contentResolver
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** Every photo and video not in the trash. Null until the first query has run. */
+    /**
+     * Every photo and video not in the trash. Null until the first query has run. A failed query
+     * publishes nothing (the last good list stays); only a query that worked can show an empty library.
+     */
     val media: StateFlow<List<MediaItem>?> =
-        changes().map { queryMedia(trashed = false) }
+        changes().mapNotNull { queryMedia(trashed = false) }
             .flowOn(Dispatchers.IO)
             .stateIn(scope, SharingStarted.Eagerly, null)
 
     /** Items in the trash, soonest to be deleted first. */
     val trashed: StateFlow<List<MediaItem>?> =
-        changes().map { queryMedia(trashed = true).sortedBy { it.expiresAt } }
+        changes().mapNotNull { queryMedia(trashed = true)?.sortedBy { it.expiresAt } }
             .flowOn(Dispatchers.IO)
             .stateIn(scope, SharingStarted.Eagerly, null)
 
@@ -56,6 +61,27 @@ class MediaRepository(private val context: Context) {
     /** Forces a re-query, e.g. after permissions change. */
     fun refresh() { resolver.notifyChange(FILES_URI, null) }
 
+    /** Every photo and video id on the phone, trash included; null when the query failed. Blocking. */
+    fun allIds(): Set<Long>? {
+        val args = Bundle().apply {
+            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "${MediaStore.Files.FileColumns.MEDIA_TYPE} IN (?, ?)")
+            putStringArray(
+                ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS,
+                arrayOf(MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(), MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString()),
+            )
+            putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
+            putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+        }
+        return try {
+            resolver.query(FILES_URI, arrayOf(MediaStore.Files.FileColumns._ID), args, null)?.use { c ->
+                HashSet<Long>(c.count).apply { while (c.moveToNext()) add(c.getLong(0)) }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not list media ids", e)
+            null
+        }
+    }
+
     private fun changes(): Flow<Unit> = callbackFlow {
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) { trySend(Unit) }
@@ -65,7 +91,8 @@ class MediaRepository(private val context: Context) {
         awaitClose { resolver.unregisterContentObserver(observer) }
     }.conflate()
 
-    private fun queryMedia(trashed: Boolean): List<MediaItem> {
+    /** Null when the query failed (provider error, no cursor), so callers keep what they had. */
+    private fun queryMedia(trashed: Boolean): List<MediaItem>? {
         val projection = arrayOf(
             MediaStore.Files.FileColumns._ID,
             MediaStore.Files.FileColumns.MEDIA_TYPE,
@@ -101,8 +128,9 @@ class MediaRepository(private val context: Context) {
             putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_EXCLUDE)
         }
         val out = ArrayList<MediaItem>()
-        runCatching {
-            resolver.query(FILES_URI, projection, args, null)?.use { c ->
+        try {
+            val cursor = resolver.query(FILES_URI, projection, args, null) ?: return null
+            cursor.use { c ->
                 val iId = c.getColumnIndexOrThrow(projection[0])
                 val iType = c.getColumnIndexOrThrow(projection[1])
                 val iMime = c.getColumnIndexOrThrow(projection[2])
@@ -150,6 +178,9 @@ class MediaRepository(private val context: Context) {
                     )
                 }
             }
+        } catch (e: Exception) {
+            Log.w(TAG, "Library query failed; keeping the last list", e)
+            return null
         }
         out.sortByDescending { it.dateTaken }
         return out
@@ -157,5 +188,6 @@ class MediaRepository(private val context: Context) {
 
     companion object {
         val FILES_URI: Uri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        private const val TAG = "MediaRepository"
     }
 }

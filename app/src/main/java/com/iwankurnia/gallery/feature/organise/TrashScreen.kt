@@ -37,23 +37,28 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.iwankurnia.gallery.appContainer
+import com.iwankurnia.gallery.core.data.EditOriginals
 import com.iwankurnia.gallery.core.data.rememberMediaRequester
 import com.iwankurnia.gallery.core.model.MediaItem
 import com.iwankurnia.gallery.core.ui.BackButton
 import com.iwankurnia.gallery.core.ui.BottomScrim
 import com.iwankurnia.gallery.core.ui.MediaThumb
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** MediaStore trash: restore or delete for good; Android removes each item 30 days after it was trashed. */
 @Composable
 internal fun TrashContent(nav: NavController) {
     val container = appContainer()
+    val context = LocalContext.current
     val requester = rememberMediaRequester()
     val haptics = rememberSelectionHaptics()
     val scope = rememberCoroutineScope()
@@ -178,7 +183,13 @@ internal fun TrashContent(nav: NavController) {
                     onClick = {
                         haptics.reject()
                         confirm = false
-                        scope.launch { if (requester.deleteForGood(t)) selection.clear() }
+                        scope.launch {
+                            if (requester.deleteForGood(t)) {
+                                selection.clear()
+                                // The editor's kept original of an edited photo goes with it.
+                                withContext(Dispatchers.IO) { runCatching { EditOriginals.discard(context, t.map { it.id }) } }
+                            }
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
                 ) { Text("Delete for good") }

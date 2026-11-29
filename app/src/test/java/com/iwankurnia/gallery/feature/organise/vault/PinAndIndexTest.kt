@@ -47,6 +47,36 @@ class PinAndIndexTest {
         assertEquals(960_000L, PinPolicy.lockoutMillis(50))
     }
 
+    @Test fun `the longest wait is 16 minutes`() {
+        assertEquals(16 * 60_000L, PinPolicy.MAX_WAIT_MS)
+        assertEquals(PinPolicy.MAX_WAIT_MS, PinPolicy.lockoutMillis(50))
+    }
+
+    @Test fun `no wait before the fifth wrong try, whatever was stored`() {
+        assertEquals(0L, PinPolicy.waitDeadline(4, stored = Long.MAX_VALUE, storedBoot = 7, now = 1_000, boot = 7))
+        assertEquals(0L, PinPolicy.waitDeadline(0, stored = 50_000, storedBoot = 7, now = 1_000, boot = 8))
+    }
+
+    @Test fun `the wait counts down on the elapsed clock`() {
+        val setAt = 100_000L
+        val deadline = setAt + PinPolicy.lockoutMillis(5)
+        assertEquals(deadline, PinPolicy.waitDeadline(5, deadline, storedBoot = 7, now = setAt + 10_000, boot = 7))
+        assertEquals(0L, PinPolicy.waitDeadline(5, deadline, storedBoot = 7, now = deadline, boot = 7))
+        assertEquals(0L, PinPolicy.waitDeadline(5, deadline, storedBoot = 7, now = deadline + 1, boot = 7))
+    }
+
+    @Test fun `after a restart the full wait starts again from now`() {
+        // The elapsed clock went back to zero: the old deadline means nothing now.
+        assertEquals(3_000L + 60_000L, PinPolicy.waitDeadline(6, stored = 500_000, storedBoot = 7, now = 3_000, boot = 8))
+        assertEquals(3_000L + 60_000L, PinPolicy.waitDeadline(6, stored = 0, storedBoot = 7, now = 3_000, boot = 8))
+    }
+
+    @Test fun `a stored deadline never means a longer wait than the full one`() {
+        assertEquals(1_000L + 30_000L, PinPolicy.waitDeadline(5, stored = Long.MAX_VALUE, storedBoot = 7, now = 1_000, boot = 7))
+        val now = 5_000_000L
+        assertEquals(now + PinPolicy.MAX_WAIT_MS, PinPolicy.waitDeadline(50, stored = now + 10 * PinPolicy.MAX_WAIT_MS, storedBoot = 7, now = now, boot = 7))
+    }
+
     @Test fun `index JSON round trip keeps every field`() {
         val e = VaultEntry(
             id = "6f1c", displayName = "PXL_20251127_101500.jpg", mimeType = "image/jpeg",
