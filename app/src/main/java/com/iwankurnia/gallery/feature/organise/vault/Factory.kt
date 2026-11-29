@@ -3,5 +3,5 @@ package com.iwankurnia.gallery.feature.organise.vault
 import android.content.Context
 import com.iwankurnia.gallery.core.data.HiddenVault
 
-/** The real encrypted vault; AppContainer calls this once. Screens reach the full API via [EncryptedVault]. */
-fun createHiddenVault(context: Context): HiddenVault = EncryptedVault(context)
+/** Hidden from 1.1: a client of the Files app's vault. AppContainer calls this once; screens reach the full API via [FilesVaultClient]. */
+fun createHiddenVault(context: Context): HiddenVault = FilesVaultClient(context)

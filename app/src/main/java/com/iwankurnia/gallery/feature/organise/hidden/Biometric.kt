@@ -14,9 +14,9 @@ internal fun biometricAvailable(context: Context): Boolean =
     BiometricManager.from(context).canAuthenticate(AUTHENTICATORS) == BiometricManager.BIOMETRIC_SUCCESS
 
 /** Shows the system fingerprint (or face) prompt. "Use PIN" and errors call [onUsePin]. */
-internal fun promptBiometric(activity: FragmentActivity, onSuccess: () -> Unit, onUsePin: () -> Unit) {
+internal fun promptBiometric(activity: FragmentActivity, onSuccess: () -> Unit, onUsePin: () -> Unit, title: String = "Unlock Hidden") {
     val info = BiometricPrompt.PromptInfo.Builder()
-        .setTitle("Unlock Hidden")
+        .setTitle(title)
         .setSubtitle("Use your fingerprint")
         .setAllowedAuthenticators(AUTHENTICATORS)
         .setNegativeButtonText("Use PIN")

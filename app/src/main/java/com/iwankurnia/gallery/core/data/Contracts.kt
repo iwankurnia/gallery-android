@@ -1,5 +1,7 @@
 package com.iwankurnia.gallery.core.data
 
+import android.content.Context
+import androidx.compose.runtime.Composable
 import com.iwankurnia.gallery.core.model.ColourFilter
 import com.iwankurnia.gallery.core.model.MediaItem
 import kotlinx.coroutines.flow.StateFlow
@@ -21,17 +23,45 @@ interface ColourIndex {
     fun start()
 }
 
-/** The encrypted Hidden vault (owned by feature.organise). */
+/**
+ * Hidden: photos and videos in the one encrypted vault the Files app keeps for both apps (Gallery is
+ * a client of it from 1.1). Owned by feature.organise.
+ */
 interface HiddenVault {
-    /** Number of items in the vault; readable without unlocking. */
-    val count: StateFlow<Int>
+    /** What the Hidden tile shows: Files missing, locked, or open with a count. Kept current while the app runs. */
+    val status: StateFlow<HiddenStatus>
+
+    /** Opens the Files app (where the PIN and fingerprint are set); without it, the page to get Files. */
+    fun openFiles(context: Context)
+
     /**
-     * Copies each item into the vault (encrypted), then asks Android to delete the original.
-     * [requestDelete] must launch the system delete request and return true when the user allowed it.
-     * Returns how many items ended up hidden.
+     * Hiding, for one screen. Composes what hiding needs there (Files' unlock screen, the "Hidden
+     * needs the Files app" dialog) and returns the action. [requester] asks Android to delete the
+     * originals once they are safely in the vault.
      */
-    suspend fun hide(items: List<MediaItem>, requestDelete: suspend (List<MediaItem>) -> Boolean): Int
+    @Composable
+    fun rememberHider(requester: MediaRequester): Hider
 }
+
+/** Hidden as the rest of the app sees it. */
+sealed interface HiddenStatus {
+    /** The Files app isn't installed (or can't share its vault with Gallery). */
+    data object NeedsFiles : HiddenStatus
+    data object Locked : HiddenStatus
+    data class Open(val count: Int) : HiddenStatus
+}
+
+fun interface Hider {
+    /**
+     * Moves [items] into the vault, then asks Android to delete the originals; whatever Android
+     * keeps is taken back out of the vault, so nothing is duplicated and nothing is lost. Never
+     * throws. [onProgress] gets (done, total).
+     */
+    suspend fun hide(items: List<MediaItem>, onProgress: ((Int, Int) -> Unit)?): HideResult
+}
+
+/** How many ended up hidden, and a sentence to show when something needs saying. */
+data class HideResult(val hidden: Int, val message: String?)
 
 /** Empty stand-ins used until a feature provides the real thing. */
 object NoLocations : LocationIndex {

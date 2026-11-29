@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -41,15 +42,18 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.iwankurnia.gallery.BuildConfig
 import com.iwankurnia.gallery.appContainer
+import com.iwankurnia.gallery.core.data.HiddenStatus
 import com.iwankurnia.gallery.core.data.SaveMode
 import com.iwankurnia.gallery.core.data.ThemeMode
 import com.iwankurnia.gallery.core.ui.BackButton
-import com.iwankurnia.gallery.nav.HiddenRoute
 
 @Composable
 fun SettingsScreen(nav: NavController) {
     val store = appContainer().settings
     val s by store.settings.collectAsState()
+    val vault = appContainer().vault
+    val hidden by vault.status.collectAsState()
+    val context = LocalContext.current
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
@@ -94,8 +98,11 @@ fun SettingsScreen(nav: NavController) {
                     "Show Hidden in Collections", "When off, nothing shows that Hidden exists. Long-press the Library title to open it.",
                     s.showHidden, first = true, last = false,
                 ) { v -> store.update { it.copy(showHidden = v) } }
-                SwitchRow("Unlock with fingerprint", null, s.fingerprint, first = false, last = false) { v -> store.update { it.copy(fingerprint = v) } }
-                LinkRow("Change PIN", "Opens Hidden; unlock it to change the PIN.", first = false, last = true) { nav.navigate(HiddenRoute) }
+                // The vault, its PIN and fingerprint belong to the Files app from 1.1.
+                val filesThere = hidden != HiddenStatus.NeedsFiles
+                LinkRow("PIN and fingerprint", if (filesThere) "Set in the Files app" else "Get Files", first = false, last = true) {
+                    vault.openFiles(context)
+                }
             }
 
             Text(

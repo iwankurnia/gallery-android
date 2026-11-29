@@ -8,8 +8,8 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 
 /**
- * The vault's master key: AES-256-GCM, generated inside the Android Keystore (StrongBox when the
- * phone has one) and never leaves it. It only wraps the per-file data keys, so StrongBox's slowness
+ * Gallery 1.0's vault master key ([LegacyVault]): AES-256-GCM, generated inside the Android Keystore
+ * (StrongBox when the phone has one) and never leaves it. It only wraps the per-file data keys, so StrongBox's slowness
  * does not matter. Not bound to user authentication: the PIN and fingerprint gate the UI.
  */
 internal object VaultKeystore {
@@ -38,6 +38,16 @@ internal object VaultKeystore {
         }
         cached = key
         return key
+    }
+
+    /** Removes the key once Gallery 1.0's vault is empty and gone (nothing is left that it could open). */
+    @Synchronized
+    fun delete() {
+        cached = null
+        runCatching {
+            val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            if (ks.containsAlias(ALIAS)) ks.deleteEntry(ALIAS)
+        }.onFailure { Log.w(TAG, "Couldn't delete the old vault key", it) }
     }
 
     private fun generate(strongBox: Boolean): SecretKey {
