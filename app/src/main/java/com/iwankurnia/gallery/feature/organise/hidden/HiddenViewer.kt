@@ -70,8 +70,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.iwankurnia.gallery.core.ui.FloatingPill
-import com.iwankurnia.gallery.feature.organise.vault.EncryptedVault
-import com.iwankurnia.gallery.feature.organise.vault.VaultEntry
+import com.iwankurnia.gallery.feature.organise.vault.FilesVaultClient
+import com.iwankurnia.gallery.feature.organise.vault.FilesItem
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -82,13 +82,13 @@ import java.util.Locale
  */
 @Composable
 internal fun HiddenViewer(
-    vault: EncryptedVault,
-    entries: List<VaultEntry>,
+    vault: FilesVaultClient,
+    entries: List<FilesItem>,
     startId: String,
     onClose: () -> Unit,
-    onShare: (VaultEntry) -> Unit,
-    onUnhide: (VaultEntry) -> Unit,
-    onDelete: (VaultEntry) -> Unit,
+    onShare: (FilesItem) -> Unit,
+    onUnhide: (FilesItem) -> Unit,
+    onDelete: (FilesItem) -> Unit,
 ) {
     BackHandler(onBack = onClose)
     LaunchedEffect(entries.isEmpty()) { if (entries.isEmpty()) onClose() }
@@ -149,8 +149,8 @@ internal fun HiddenViewer(
                 ) {
                     ShadeButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back to Hidden", onClose)
                     Column(Modifier.weight(1f)) {
-                        Text(formatWhen(current.dateTaken), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Text("Hidden · encrypted on this phone", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        Text(formatWhen(current.shownDate), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text("Hidden · encrypted by Files on this phone", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
                     Box {
                         ShadeButton(Icons.Rounded.MoreVert, "More options") { menu = true }
@@ -181,8 +181,8 @@ internal fun HiddenViewer(
 
 @Composable
 private fun ZoomablePage(
-    vault: EncryptedVault,
-    entry: VaultEntry,
+    vault: FilesVaultClient,
+    entry: FilesItem,
     onTap: () -> Unit,
     onPlay: () -> Unit,
     onDismissDrag: (Float) -> Unit,
@@ -248,7 +248,7 @@ private fun ZoomablePage(
         bitmap?.let {
             Image(
                 it.asImageBitmap(),
-                contentDescription = entry.displayName,
+                contentDescription = entry.name,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize().graphicsLayer {
                     scaleX = scale; scaleY = scale

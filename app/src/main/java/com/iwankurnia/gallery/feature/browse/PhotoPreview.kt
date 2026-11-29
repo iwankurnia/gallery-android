@@ -171,6 +171,7 @@ internal fun PhotoPreviewOverlay(state: PreviewState, nav: NavController) {
     val app = appContainer()
     val context = LocalContext.current
     val requester = rememberMediaRequester()
+    val hider = app.vault.rememberHider(requester)
     val scope = rememberCoroutineScope()
     var albumFor by remember { mutableStateOf<MediaItem?>(null) }
     val target = state.item
@@ -285,8 +286,8 @@ internal fun PhotoPreviewOverlay(state: PreviewState, nav: NavController) {
                     val item = live
                     closeNow()
                     scope.launch {
-                        val n = runCatching { app.vault.hide(listOf(item)) { requester.deleteForGood(it) } }.getOrDefault(0)
-                        if (n > 0) Toast.makeText(context, "Hidden and encrypted", Toast.LENGTH_SHORT).show()
+                        val r = hider.hide(listOf(item), null)
+                        (r.message ?: "Hidden and encrypted".takeIf { r.hidden > 0 })?.let { Toast.makeText(context, it, if (r.message != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show() }
                     }
                 }
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 2.dp), color = MaterialTheme.colorScheme.outlineVariant)

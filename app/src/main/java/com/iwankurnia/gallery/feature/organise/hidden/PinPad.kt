@@ -40,29 +40,27 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import com.iwankurnia.gallery.appContainer
 import com.iwankurnia.gallery.core.ui.BackButton
 import com.iwankurnia.gallery.core.ui.Cookie9
-import com.iwankurnia.gallery.feature.organise.vault.EncryptedVault
 import com.iwankurnia.gallery.feature.organise.vault.PinHasher
 import com.iwankurnia.gallery.feature.organise.vault.PinResult
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-internal enum class PinMode { CREATE, UNLOCK, CHANGE }
-
 /**
- * Every PIN conversation: choose a first PIN (twice), unlock, or change it (current, new, new again).
- * [onDone] runs after success; the vault is unlocked by then for CREATE and UNLOCK.
+ * Asks for Gallery 1.0's PIN (from 1.1 the PIN for new things is set in Files; this one only opens
+ * what Gallery 1.0 hid, to move or unhide it). [verify] checks it with the 1.0 back-off; [onDone]
+ * runs once it is right.
  */
 @Composable
-internal fun PinFlow(mode: PinMode, vault: EncryptedVault, onDone: () -> Unit, onCancel: () -> Unit) {
+internal fun PinCheck(
+    title: String,
+    subtitle: String,
+    verify: suspend (String) -> PinResult,
+    onDone: () -> Unit,
+    onCancel: () -> Unit,
+) {
     val scope = rememberCoroutineScope()
-    var step by remember { mutableIntStateOf(0) }
-    var first by remember { mutableStateOf("") }
-    var current by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var waitUntil by remember { mutableLongStateOf(0L) }
@@ -88,19 +86,6 @@ internal fun PinFlow(mode: PinMode, vault: EncryptedVault, onDone: () -> Unit, o
         }
     }
 
-    val title: String
-    val subtitle: String
-    when (mode) {
-        PinMode.CREATE -> {
-            title = if (step == 0) "Choose a PIN" else "Enter it again"
-            subtitle = if (step == 0) "4 to 8 digits. It opens Hidden when fingerprint is off or not set up." else "So we know it's the one you meant."
-        }
-        PinMode.UNLOCK -> { title = "Enter your PIN"; subtitle = "To open Hidden." }
-        PinMode.CHANGE -> {
-            title = when (step) { 0 -> "Current PIN"; 1 -> "New PIN"; else -> "Enter it again" }
-            subtitle = when (step) { 0 -> "Enter the PIN you use now."; 1 -> "4 to 8 digits."; else -> "So we know it's the one you meant." }
-        }
-    }
     val shownError = if (waiting) "Too many tries. Try again in ${((waitUntil - now + 999) / 1000)} s." else error
 
     PinPad(
@@ -108,30 +93,12 @@ internal fun PinFlow(mode: PinMode, vault: EncryptedVault, onDone: () -> Unit, o
         subtitle = subtitle,
         error = shownError,
         enabled = !busy && !waiting,
-        resetKey = "$step-$resetKey",
+        resetKey = resetKey,
         onBack = onCancel,
         onSubmit = { pin ->
             error = null
-            when (mode) {
-                PinMode.CREATE -> if (step == 0) { first = pin; step = 1 } else if (pin != first) {
-                    step = 0; first = ""; fail("Those didn't match. Choose a PIN again.")
-                } else {
-                    busy = true
-                    scope.launch { val ok = vault.createPin(pin); busy = false; if (ok) onDone() else fail("Could not save the PIN.") }
-                }
-                PinMode.UNLOCK -> {
-                    busy = true
-                    scope.launch { val r = vault.unlockWithPin(pin); busy = false; handle(r, onDone) }
-                }
-                PinMode.CHANGE -> when (step) {
-                    0 -> { busy = true; scope.launch { val r = vault.verifyPin(pin); busy = false; handle(r) { current = pin; step = 1 } } }
-                    1 -> { first = pin; step = 2 }
-                    else -> if (pin != first) { step = 1; first = ""; fail("Those didn't match. Choose a new PIN again.") } else {
-                        busy = true
-                        scope.launch { val r = vault.changePin(current, pin); busy = false; handle(r, onDone) }
-                    }
-                }
-            }
+            busy = true
+            scope.launch { val r = verify(pin); busy = false; handle(r, onDone) }
         },
     )
 }
@@ -223,18 +190,5 @@ private fun KeyIcon(
         modifier = Modifier.size(72.dp).alpha(if (enabled) 1f else 0.4f),
     ) {
         Box(contentAlignment = Alignment.Center) { Icon(icon, contentDescription = description) }
-    }
-}
-
-/**
- * Settings > Change PIN (for feature.browse): a full-screen PIN conversation over the current
- * screen. With no PIN yet it asks for a first one instead.
- */
-@Composable
-fun ChangePinDialog(onDismiss: () -> Unit) {
-    val vault = appContainer().vault as EncryptedVault
-    val mode = if (vault.hasPin.value) PinMode.CHANGE else PinMode.CREATE
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        PinFlow(mode, vault, onDone = onDismiss, onCancel = onDismiss)
     }
 }

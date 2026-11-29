@@ -38,7 +38,7 @@ import com.iwankurnia.gallery.core.ui.AlbumChooserSheet
 import com.iwankurnia.gallery.core.ui.BottomScrim
 import com.iwankurnia.gallery.core.ui.FloatingPill
 import com.iwankurnia.gallery.core.ui.MediaThumb
-import com.iwankurnia.gallery.feature.organise.vault.EncryptedVault
+import com.iwankurnia.gallery.feature.organise.vault.FilesVaultClient
 import kotlinx.coroutines.launch
 
 /**
@@ -49,8 +49,8 @@ import kotlinx.coroutines.launch
 internal fun SelectContent(nav: NavController, source: MediaSource, mode: String, albumId: String?, hide: Boolean) {
     val container = appContainer()
     val context = LocalContext.current
-    val vault = container.vault as EncryptedVault
     val requester = rememberMediaRequester()
+    val hider = container.vault.rememberHider(requester)
     val haptics = rememberSelectionHaptics()
     val scope = rememberCoroutineScope()
     val items by remember(source) { container.resolver.observe(source) }.collectAsState(initial = null)
@@ -63,6 +63,8 @@ internal fun SelectContent(nav: NavController, source: MediaSource, mode: String
     var message by remember { mutableStateOf<String?>(null) }
     val pick = mode == "pick"
     val album = albumId?.let { container.albums.byId(it) }
+    // Choosing more to hide from an open Hidden: keep Files' vault open meanwhile.
+    if (pick && hide) (container.vault as? FilesVaultClient)?.let { KeepVaultOpenWhileShown(it) }
 
     LaunchedEffect(list) { selection.retain(list.map { it.id }) }
     fun chosen(): List<MediaItem> = list.filter { it.id in picked }
@@ -72,20 +74,15 @@ internal fun SelectContent(nav: NavController, source: MediaSource, mode: String
         if (chosen.isEmpty()) return
         scope.launch {
             busy = "Hiding ${SelectionLogic.items(chosen.size)}…"
-            val result = runCatching {
-                vault.hide(chosen, { requester.deleteForGood(it) }) { done, total -> busy = "Hiding $done of $total…" }
-            }
+            val result = hider.hide(chosen) { done, total -> busy = "Hiding $done of $total…" }
             busy = null
-            val n = result.getOrNull()
-            if (n != null && n > 0) {
+            // All hidden: back to where the selection started. Otherwise stay and say why.
+            if (result.hidden > 0 && result.message == null) {
                 nav.popBackStack()
                 return@launch
             }
-            message = when {
-                n != null -> "Nothing was hidden. The originals are still in your library."
-                vault.unavailable.value -> "Hidden can't open right now. Try again in a moment."
-                else -> "Couldn't hide these. The originals are still in your library."
-            }
+            message = result.message
+            if (result.hidden > 0) selection.clear()
         }
     }
 

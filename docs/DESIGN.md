@@ -58,7 +58,8 @@ https://claude.ai/artifact/4thZuq5NmkygU3noxhGN7r (Dark and Light pages; every s
   starts selection (SelectRoute). Long-press on the "Library" title opens Hidden (secret entry, works
   even when Hidden is not shown in Collections).
 - **Collections**: title + small faded strip of the latest photos; a row of four tonal tiles:
-  Favourites (count), Videos (count), Hidden (only when Settings > Show Hidden is on; shows "Locked"),
+  Favourites (count), Videos (count), Hidden (only when Settings > Show Hidden is on; "Locked", the count
+  while open, or "Needs Files"),
   Trash (count); **Device folders** (cookie-shaped covers, name, count; "See all" > Folders);
   **Albums** (2-column cards, cover, name, count; a round + opens a "New album" sheet with a name field
   that then opens the picker to choose photos). Same bottom bar as Library with Collections selected.
@@ -78,8 +79,8 @@ https://claude.ai/artifact/4thZuq5NmkygU3noxhGN7r (Dark and Light pages; every s
   "Maps are off" state).
 - **Settings**: Theme (System / Light / Dark), "Match the photo on screen" (off by default; off = system
   colours), "Maps and place names", "When I tap Save" (Ask / Save / Copy), Hidden: "Show Hidden in
-  Collections", "Unlock with fingerprint", "Change PIN", plus a short About line. Grouped rounded rows,
-  M3 switches.
+  Collections", "PIN and fingerprint" (set in the Files app; opens Files, or "Get Files"), plus a short
+  About line. Grouped rounded rows, M3 switches.
 - **Indexes** (feature.browse.index): LocationIndex reads EXIF GPS for every photo in the background
   (cache to a JSON file, only new ids each run, low priority); ColourIndex loads a tiny thumbnail
   (`ContentResolver.loadThumbnail` ~64 px), uses Palette's dominant swatch and buckets it into the 7
@@ -92,7 +93,7 @@ https://claude.ai/artifact/4thZuq5NmkygU3noxhGN7r (Dark and Light pages; every s
   filmstrip of neighbours (current one wider, outlined) and a floating pill: Share, Favourite (toggle
   via MediaRequester), Details, Trash; beside it a round Edit button (EditorRoute). Trash shows a
   snackbar-style pill "Moved to Trash" with Undo and Open Trash. ⋮ menu: Add to album
-  (AlbumChooserSheet), Hide and encrypt (vault.hide), Copy to folder, Rename, Set as wallpaper (system
+  (AlbumChooserSheet), Hide and encrypt (vault.rememberHider), Copy to folder, Rename, Set as wallpaper (system
   intent), Slideshow from here (SlideshowRoute).
 - **Swipe up** (or Details) opens the **Info sheet**: date and time (editable later), caption field
   (stored locally), File card (name, size, resolution, folder), Camera card (model, lens, chips f/, 1/s,
@@ -136,18 +137,20 @@ https://claude.ai/artifact/4thZuq5NmkygU3noxhGN7r (Dark and Light pages; every s
   days-left badge (red when 7 or fewer). Tap to select; bottom: Restore all / Empty trash, which become
   "Restore 3" / "Delete 3" with a selection. Delete asks first ("Delete 3 items for good? They cannot be
   brought back."). Uses MediaStore trash (IS_TRASHED, DATE_EXPIRES).
-- **Hidden vault**: locked screen (cookie with a lock, "Encrypted on this phone. File managers, other apps
-  and your photo library cannot see these.", "Unlock with fingerprint" pill, "Use PIN instead"). First use
-  sets a PIN. Unlocked: grid, "Lock now", "23 items · locks when you leave the app", a warning row
-  ("Uninstalling the app or clearing its data deletes these"), bottom pill Select / Unhide, round + to
-  hide more (SelectRoute pick hide=true). Hidden items open in a hidden-only viewer (pager, Back to
-  Hidden, menu: Unhide; delete = for good, never the normal Trash).
-  Crypto: AES-256-GCM, key in the Android Keystore (`setUserAuthenticationRequired` not required; PIN
-  and biometric gate the UI), StrongBox when available; files in `filesDir/vault/` with a small JSON
-  index (original name, date taken, mime, size, width, height, bucket path). Hiding: encrypt and copy
-  first, verify, then delete the original with MediaRequester.deleteForGood. Unhiding: decrypt back into
-  MediaStore (same RELATIVE_PATH and DATE_TAKEN) and delete the vault copy. Thumbnails decrypted in
-  memory only. Lock when the app goes to the background.
+- **Hidden (from 1.1: "Hidden needs Files")**: one shared vault, owned by the Files app (key, files,
+  index, PIN); Gallery is a client through Files' signature-protected provider (files-android
+  docs/VAULT_PROVIDER.md; client in `feature/organise/vault/FilesVaultClient.kt`). Gallery keeps no
+  vault of its own. States: Files missing ("Get Files"; Gallery 1.0 leftovers can be unhidden with the
+  old PIN); locked ("Encrypted by Files on this phone…", "Unlock in Files" opens Files' unlock screen for
+  a result); open (grid, "Lock now", "23 items · locks when you leave Gallery", security and "Uninstalling
+  Files…" rows, Select / Unhide pill centred, round + on the right edge; hidden-only viewer: Unhide =
+  Files' take_out, Delete for good = remove). Gallery 1.0 leftovers show a "Move N items…" banner: old
+  PIN, PIN handed to Files if it has none (adopt_pin), unlock in Files, then one item at a time through
+  `add` (client key "gallery:<id>", size + SHA-256 checked) and the old copy deleted; when empty, the old
+  vault (files, index, PIN, key) is wiped. Hiding (`HiddenVault.rememberHider`, one flow for every entry
+  point, `HideFlow`): no Files = dialog, locked = unlock first, add each original, then
+  MediaRequester.deleteForGood; whatever Android keeps is removed from the vault again. FLAG_SECURE while
+  open; the vault is locked when Hidden is left or Gallery goes to the background.
 
 ## Build rules for every agent
 

@@ -1,6 +1,8 @@
 package com.iwankurnia.gallery.feature.organise.hidden
 
 import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.system.Os
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -21,24 +23,27 @@ import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.PlayerView
-import com.iwankurnia.gallery.feature.organise.vault.EncryptedVault
-import com.iwankurnia.gallery.feature.organise.vault.VaultEntry
-import com.iwankurnia.gallery.feature.organise.vault.VaultRandomReader
+import com.iwankurnia.gallery.feature.organise.vault.FilesItem
+import com.iwankurnia.gallery.feature.organise.vault.FilesVaultClient
 import kotlinx.coroutines.flow.first
 import java.io.EOFException
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Plays a hidden video straight from its encrypted file; nothing decrypted is written to disk. */
+/**
+ * Plays a hidden video straight from Files' seekable descriptor; Files decrypts on demand and
+ * nothing decrypted touches the disk.
+ */
 @OptIn(UnstableApi::class)
 @Composable
-internal fun VaultVideoPlayer(vault: EncryptedVault, entry: VaultEntry, modifier: Modifier = Modifier) {
+internal fun VaultVideoPlayer(client: FilesVaultClient, item: FilesItem, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val player = remember(entry.id) {
+    val player = remember(item.id) {
         ExoPlayer.Builder(context).build().apply {
             // Takes audio focus: pauses for a call or another player, like the library's videos.
             setAudioAttributes(AudioAttributes.DEFAULT, true)
-            val factory = DataSource.Factory { VaultDataSource(vault, entry) }
-            setMediaSource(ProgressiveMediaSource.Factory(factory).createMediaSource(androidx.media3.common.MediaItem.fromUri(Uri.parse("vault://${entry.id}"))))
+            val factory = DataSource.Factory { FilesVaultDataSource(client, item) }
+            setMediaSource(ProgressiveMediaSource.Factory(factory).createMediaSource(androidx.media3.common.MediaItem.fromUri(Uri.parse("vault://${item.id}"))))
             prepare()
             playWhenReady = true
         }
@@ -48,7 +53,7 @@ internal fun VaultVideoPlayer(vault: EncryptedVault, entry: VaultEntry, modifier
     DisposableEffect(player) { onDispose { release() } }
     // The screen only swaps to the lock once it draws again; stop the sound the moment it locks.
     LaunchedEffect(player) {
-        vault.unlocked.first { !it }
+        client.unlocked.first { !it }
         release()
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -60,9 +65,10 @@ internal fun VaultVideoPlayer(vault: EncryptedVault, entry: VaultEntry, modifier
     AndroidView(factory = { PlayerView(it).apply { this.player = player; useController = true } }, modifier = modifier)
 }
 
+/** Positional reads (pread) on the descriptor Files hands out for one item. */
 @OptIn(UnstableApi::class)
-private class VaultDataSource(private val vault: EncryptedVault, private val entry: VaultEntry) : DataSource {
-    private var reader: VaultRandomReader? = null
+private class FilesVaultDataSource(private val client: FilesVaultClient, private val item: FilesItem) : DataSource {
+    private var pfd: ParcelFileDescriptor? = null
     private var uri: Uri? = null
     private var position = 0L
     private var remaining = 0L
@@ -70,12 +76,13 @@ private class VaultDataSource(private val vault: EncryptedVault, private val ent
     override fun addTransferListener(transferListener: TransferListener) {}
 
     override fun open(dataSpec: DataSpec): Long {
-        val r = vault.openReader(entry)
-        reader = r
+        val d = client.openItem(item.id) ?: throw IOException("The vault is locked")
+        pfd = d
         uri = dataSpec.uri
+        val size = d.statSize.takeIf { it >= 0 } ?: item.size
         position = dataSpec.position
-        if (position > r.size) throw EOFException()
-        val left = r.size - position
+        if (position > size) throw EOFException()
+        val left = size - position
         remaining = if (dataSpec.length != C.LENGTH_UNSET.toLong()) minOf(dataSpec.length, left) else left
         return remaining
     }
@@ -83,7 +90,13 @@ private class VaultDataSource(private val vault: EncryptedVault, private val ent
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (length == 0) return 0
         if (remaining <= 0) return C.RESULT_END_OF_INPUT
-        val n = reader?.readAt(position, buffer, offset, minOf(length.toLong(), remaining).toInt()) ?: -1
+        val fd = pfd?.fileDescriptor ?: return C.RESULT_END_OF_INPUT
+        val n = try {
+            Os.pread(fd, buffer, offset, minOf(length.toLong(), remaining).toInt(), position)
+        } catch (e: android.system.ErrnoException) {
+            // EACCES once the vault locks.
+            throw IOException("Couldn't read the video", e)
+        }
         if (n <= 0) return C.RESULT_END_OF_INPUT
         position += n
         remaining -= n
@@ -93,8 +106,8 @@ private class VaultDataSource(private val vault: EncryptedVault, private val ent
     override fun getUri(): Uri? = uri
 
     override fun close() {
-        reader?.close()
-        reader = null
+        runCatching { pfd?.close() }
+        pfd = null
         uri = null
     }
 }

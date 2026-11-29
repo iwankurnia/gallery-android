@@ -72,6 +72,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.iwankurnia.gallery.appContainer
+import com.iwankurnia.gallery.core.data.HiddenStatus
 import com.iwankurnia.gallery.core.model.Album
 import com.iwankurnia.gallery.core.model.Bucket
 import com.iwankurnia.gallery.core.model.MediaItem
@@ -96,6 +97,7 @@ fun CollectionsScreen(nav: NavController) {
     val buckets by app.media.buckets.collectAsState(initial = emptyList())
     val albums by app.albums.albums.collectAsState()
     val settings by app.settings.settings.collectAsState()
+    val hidden by app.vault.status.collectAsState()
     var newAlbum by rememberSaveable { mutableStateOf(false) }
 
     val list = media.orEmpty()
@@ -131,7 +133,12 @@ fun CollectionsScreen(nav: NavController) {
                         nav.navigate(MediaSource.Videos.route("Videos"))
                     }
                     if (settings.showHidden) {
-                        TonalTile("Hidden", "Locked", Icons.Rounded.Lock,
+                        val subtitle = when (val h = hidden) {
+                            HiddenStatus.NeedsFiles -> "Needs Files"
+                            HiddenStatus.Locked -> "Locked"
+                            is HiddenStatus.Open -> formatCount(h.count)
+                        }
+                        TonalTile("Hidden", subtitle, Icons.Rounded.Lock,
                             MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.onSurface, tile) {
                             nav.navigate(HiddenRoute)
                         }

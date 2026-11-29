@@ -100,6 +100,7 @@ private fun ViewerContent(nav: NavController, source: MediaSource, list: List<Me
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val requester = rememberMediaRequester()
+    val hider = container.vault.rememberHider(requester)
     val settings by container.settings.settings.collectAsState()
 
     // Pop exactly once, and only while this viewer is the top screen.
@@ -335,8 +336,8 @@ private fun ViewerContent(nav: NavController, source: MediaSource, list: List<Me
                                     menuOpen = false
                                     val item = current
                                     scope.launch {
-                                        val n = runCatching { container.vault.hide(listOf(item)) { requester.deleteForGood(it) } }.getOrDefault(0)
-                                        if (n > 0) banner = Banner("Hidden and encrypted")
+                                        val r = hider.hide(listOf(item), null)
+                                        (r.message ?: "Hidden and encrypted".takeIf { r.hidden > 0 })?.let { banner = Banner(it) }
                                     }
                                 },
                                 onCopy = { menuOpen = false; copyFor = current },
