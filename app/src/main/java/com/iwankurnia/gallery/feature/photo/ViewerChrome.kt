@@ -175,11 +175,8 @@ internal fun ViewerBottomBar(
         ) {
             if (videoControls != null) Box(Modifier.padding(horizontal = 16.dp)) { videoControls() }
             Filmstrip(items, index, onJump, isFavourite, onFavourite, colours)
-            Row(
-                Modifier.padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+            // The pill sits in the true centre of the screen; Edit hangs on the right edge.
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
                 Surface(
                     shape = CircleShape,
                     color = colours.pill,
@@ -196,7 +193,7 @@ internal fun ViewerBottomBar(
                 if (onEdit != null) {
                     CircleButton(
                         Icons.Rounded.Tune, "Edit", onEdit, colours.accent, colours.onAccent,
-                        modifier = Modifier.shadow(10.dp, CircleShape, clip = false),
+                        modifier = Modifier.align(Alignment.CenterEnd).shadow(10.dp, CircleShape, clip = false),
                         size = 60.dp, iconSize = 24.dp,
                     )
                 }

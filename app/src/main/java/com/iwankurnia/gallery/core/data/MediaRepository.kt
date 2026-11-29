@@ -83,6 +83,7 @@ class MediaRepository(private val context: Context) {
             MediaStore.MediaColumns.IS_FAVORITE,
             MediaStore.MediaColumns.ORIENTATION,
             MediaStore.MediaColumns.DATE_EXPIRES,
+            MediaStore.MediaColumns.DATE_MODIFIED,
         )
         val args = Bundle().apply {
             putString(
@@ -118,11 +119,15 @@ class MediaRepository(private val context: Context) {
                 val iFav = c.getColumnIndexOrThrow(projection[13])
                 val iOri = c.getColumnIndexOrThrow(projection[14])
                 val iExp = c.getColumnIndexOrThrow(projection[15])
+                val iMod = c.getColumnIndexOrThrow(projection[16])
                 while (c.moveToNext()) {
                     val id = c.getLong(iId)
                     val isVideo = c.getInt(iType) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
                     val added = c.getLong(iAdded) * 1000
-                    val taken = c.getLong(iTaken).takeIf { it > 0 } ?: added
+                    // No capture date (screenshots from some apps, downloads, chat images): the file's
+                    // modified time is closer to when it was made than the time it reached this phone.
+                    val modified = c.getLong(iMod) * 1000
+                    val taken = c.getLong(iTaken).takeIf { it > 0 } ?: modified.takeIf { it > 0 && it <= added } ?: added
                     val base = if (isVideo) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
                     out += MediaItem(
                         id = id,

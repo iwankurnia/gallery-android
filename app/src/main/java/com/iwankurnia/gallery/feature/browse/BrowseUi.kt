@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -172,10 +173,15 @@ internal fun SectionHeader(title: String, modifier: Modifier = Modifier, action:
 /** Solid strip behind the status bar so scrolled content never sits under the clock. */
 @Composable
 internal fun StatusBarScrim(modifier: Modifier = Modifier) {
-    Box(
-        modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars)
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)),
-    )
+    // Solid behind the status bar, then a short fade, so content never meets the clock at a hard edge.
+    val surface = MaterialTheme.colorScheme.surface
+    Column(modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(surface.copy(alpha = 0.96f)))
+        Box(
+            Modifier.fillMaxWidth().height(20.dp)
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(surface.copy(alpha = 0.96f), surface.copy(alpha = 0f)))),
+        )
+    }
 }
 
 /** Where the bottom bar of Library and Collections is: which part is highlighted. */

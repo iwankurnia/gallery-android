@@ -23,6 +23,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,7 +87,11 @@ fun MediaThumb(
     sizePx: Int = 384,
 ) {
     val context = LocalContext.current
-    Box(modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+    val label = remember(item.id, item.dateTaken, item.isVideo) {
+        val day = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(item.dateTaken))
+        if (item.isVideo) "Video, ${formatDuration(item.durationMs)}, $day" else "Photo, $day"
+    }
+    Box(modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh).semantics { contentDescription = label }) {
         AsyncImage(
             model = ImageRequest.Builder(context)
                 .data(item.uri)

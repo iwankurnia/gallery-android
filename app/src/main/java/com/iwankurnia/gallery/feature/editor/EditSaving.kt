@@ -128,15 +128,32 @@ object EditSaver {
      * Copies dates, camera and GPS from the original into [target]; orientation is reset to
      * normal because the pixels are already upright. Best effort: a photo without EXIF is fine.
      */
-    fun copyExif(open: () -> InputStream?, target: File) {
+    fun copyExif(open: () -> InputStream?, target: File, dateTaken: Long) {
         runCatching {
             val from = open()?.use { ExifInterface(it) } ?: return
             val to = ExifInterface(target)
             for (tag in EXIF_TAGS) from.getAttribute(tag)?.let { to.setAttribute(tag, it) }
+            // Without a timezone in EXIF, Android's media scanner guesses one from the file's
+            // modified time, which for a freshly written file is "now" and shifts the date by hours.
+            // Write the offset the original was shown with, so the copy keeps the same date taken.
+            if (to.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL) != null && to.getAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL) == null) {
+                val offset = exifOffset(java.util.TimeZone.getDefault().getOffset(dateTaken))
+                to.setAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL, offset)
+                to.setAttribute(ExifInterface.TAG_OFFSET_TIME_DIGITIZED, offset)
+                to.setAttribute(ExifInterface.TAG_OFFSET_TIME, offset)
+            }
             to.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
             to.setAttribute(ExifInterface.TAG_SOFTWARE, "Gallery editor")
             to.saveAttributes()
         }
+    }
+
+    /** "+07:00" style EXIF offset from milliseconds east of UTC. */
+    internal fun exifOffset(offsetMs: Int): String {
+        val minutes = offsetMs / 60_000
+        val sign = if (minutes < 0) "-" else "+"
+        val abs = kotlin.math.abs(minutes)
+        return "%s%02d:%02d".format(sign, abs / 60, abs % 60)
     }
 
     private fun copyName(displayName: String, ext: String): String {
@@ -181,7 +198,7 @@ object EditSaver {
     fun saveAsCopy(context: Context, item: MediaItem, bitmap: Bitmap, exifFrom: () -> InputStream?): Uri? {
         val file = encodeToTemp(context, bitmap, Bitmap.CompressFormat.JPEG)
         try {
-            copyExif(exifFrom, file)
+            copyExif(exifFrom, file, item.dateTaken)
             return insertNextTo(context, item, file, "image/jpeg", copyName(item.displayName, "jpg"), item.dateTaken, video = false)
         } finally {
             file.delete()
@@ -195,7 +212,7 @@ object EditSaver {
     fun overwrite(context: Context, item: MediaItem, bitmap: Bitmap, format: Bitmap.CompressFormat, exifFrom: () -> InputStream?): Boolean {
         val file = encodeToTemp(context, bitmap, format)
         try {
-            copyExif(exifFrom, file)
+            copyExif(exifFrom, file, item.dateTaken)
             return writeInto(context, item.uri, file)
         } finally {
             file.delete()

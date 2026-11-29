@@ -19,7 +19,7 @@ if [[ "${1:-}" == "--remove" ]]; then
 else
     find . -type f | sed 's#^\./##' | while read -r f; do
         "$ADB" shell mkdir -p "\"/sdcard/$(dirname "$f")\"" </dev/null
-        "$ADB" push -q "$f" "/sdcard/$f" </dev/null
+        "$ADB" push -q -a "$f" "/sdcard/$f" </dev/null  # -a keeps file times
     done
 fi
 # Ask MediaStore to rescan shared storage so the app sees the change at once.

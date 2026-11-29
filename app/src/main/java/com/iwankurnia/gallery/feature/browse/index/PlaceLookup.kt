@@ -30,7 +30,7 @@ import kotlin.math.roundToInt
  */
 internal class PlaceLookup private constructor(private val context: Context) {
     private val app = context.container
-    private val file = File(context.filesDir, "placenames-osm.json")
+    private val file = File(context.filesDir, "placenames-osm-v2.json")
     private val json = Json { ignoreUnknownKeys = true }
     private val fileLock = Mutex()
     private val netLock = Mutex()
@@ -102,7 +102,7 @@ fun parseNominatimName(body: String): String? = runCatching {
     if (root.containsKey("error")) return null
     val address = root["address"] as? JsonObject ?: return null
     fun field(vararg keys: String): String? = keys.firstNotNullOfOrNull { k -> address[k]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } }
-    val local = field("suburb", "neighbourhood", "quarter", "village", "hamlet")
-    val town = field("city", "town", "municipality", "county", "state_district", "state")
-    listOfNotNull(local, town).distinct().joinToString(", ").ifEmpty { field("country") }
+    val local = com.iwankurnia.gallery.core.data.PlaceNames.clean(field("suburb", "neighbourhood", "quarter", "village", "hamlet"))
+    val town = com.iwankurnia.gallery.core.data.PlaceNames.clean(field("city", "town", "municipality", "county", "state_district", "state"))
+    com.iwankurnia.gallery.core.data.PlaceNames.compose(local, town).ifEmpty { field("country") ?: "" }.ifEmpty { null }
 }.getOrNull()

@@ -70,7 +70,7 @@ object ExifReader {
  * offline, when online features are off, or when the phone has no geocoder.
  */
 class PlaceNames(private val context: Context, private val settings: SettingsStore) {
-    private val file = File(context.filesDir, "placenames.json")
+    private val file = File(context.filesDir, "placenames-v2.json")
     private val json = Json { ignoreUnknownKeys = true }
     private val mutex = Mutex()
     private var cache: MutableMap<String, String> = runCatching {
@@ -86,10 +86,10 @@ class PlaceNames(private val context: Context, private val settings: SettingsSto
         cache[key(p)]?.let { return it.ifEmpty { null } }
         if (!settings.settings.value.online || !Geocoder.isPresent()) return null
         val address = withContext(Dispatchers.IO) { lookup(p) } ?: return null
-        val name = listOfNotNull(
-            address.subLocality ?: address.featureName?.takeIf { f -> f.any { it.isLetter() } },
-            address.locality ?: address.subAdminArea ?: address.adminArea,
-        ).distinct().joinToString(", ").ifEmpty { address.countryName ?: "" }
+        val area = clean(address.subLocality) ?: clean(address.locality)
+            ?: clean(address.featureName?.takeIf { f -> f.any { it.isLetter() } && f.none { it.isDigit() } })
+        val city = clean(address.subAdminArea) ?: clean(address.adminArea) ?: clean(address.locality)
+        val name = compose(area, city).ifEmpty { address.countryName ?: "" }
         mutex.withLock {
             cache[key(p)] = name
             runCatching {
@@ -97,6 +97,28 @@ class PlaceNames(private val context: Context, private val settings: SettingsSto
             }
         }
         return name.ifEmpty { null }
+    }
+
+    companion object {
+        // Indonesian (and similar) admin words that make names long without saying more:
+        // "Kecamatan Taman Sari" -> "Taman Sari", "Kota Jakarta Barat" -> "Jakarta Barat".
+        private val PREFIXES = listOf(
+            "Daerah Khusus Ibukota ", "Daerah Khusus Jakarta ", "Daerah Istimewa ", "Kota Administrasi ",
+            "Kabupaten Administrasi ", "Kecamatan ", "Kelurahan ", "Desa ", "Kabupaten ", "Kota ", "Provinsi ",
+        )
+
+        fun clean(part: String?): String? {
+            var v = part?.trim() ?: return null
+            for (p in PREFIXES) if (v.startsWith(p, ignoreCase = true)) v = v.substring(p.length).trim()
+            return v.ifEmpty { null }
+        }
+
+        /** "Area, City", dropping the city when it repeats the area. */
+        fun compose(area: String?, city: String?): String = when {
+            area == null -> city ?: ""
+            city == null || city.equals(area, ignoreCase = true) || area.contains(city, ignoreCase = true) -> area
+            else -> "$area, $city"
+        }
     }
 
     private suspend fun lookup(p: LatLon): Address? = runCatching {

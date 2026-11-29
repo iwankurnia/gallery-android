@@ -314,7 +314,8 @@ fun LibraryScreen(nav: NavController, startZoom: String) {
                 columns = GridCells.Fixed(cols),
                 state = grid,
                 modifier = Modifier.fillMaxSize().pinchScale(pinch),
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = statusTop + 12.dp, bottom = navBottom + 124.dp),
+                // In All the sort bar is pinned under the status bar, so the grid starts below it.
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = statusTop + 12.dp + if (l?.zoom == Zoom.ALL) 60.dp else 0.dp, bottom = navBottom + 124.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalArrangement = Arrangement.spacedBy(if (l?.zoom == Zoom.YEARS) 10.dp else 2.dp),
             ) {
@@ -325,11 +326,6 @@ fun LibraryScreen(nav: NavController, startZoom: String) {
                         onSelect = select,
                         onSettings = { nav.navigate(SettingsRoute) },
                     )
-                }
-                if (l?.zoom == Zoom.ALL) {
-                    item(key = "sortbar", span = { GridItemSpan(maxLineSpan) }, contentType = "sortbar") {
-                        SortBar(sort, natural, onSort = { if (it != sort) { sort = it; natural = true } }, onFlip = { natural = !natural })
-                    }
                 }
                 if (l != null) {
                     items(
@@ -372,6 +368,15 @@ fun LibraryScreen(nav: NavController, startZoom: String) {
             }
 
             StatusBarScrim(Modifier.align(Alignment.TopCenter))
+            if (l?.zoom == Zoom.ALL) {
+                Box(
+                    Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = statusTop)
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                ) {
+                    SortBar(sort, natural, onSort = { if (it != sort) { sort = it; natural = true } }, onFlip = { natural = !natural })
+                }
+            }
             if (l != null && l.cells.size > 60 && !pinch.active) {
                 FastScroller(
                     state = grid,

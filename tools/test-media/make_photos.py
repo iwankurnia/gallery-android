@@ -95,6 +95,8 @@ def save_jpeg(img, path, when, camera=None, place=None):
     ifd = exif.get_ifd(0x8769)
     ifd[0x9003] = stamp  # DateTimeOriginal
     ifd[0x9004] = stamp
+    ifd[0x9010] = '+07:00'  # OffsetTime: real cameras write it; without it Android guesses the zone
+    ifd[0x9011] = '+07:00'  # OffsetTimeOriginal
     if camera:
         make, model, f, focal = camera
         exif[0x010F] = make

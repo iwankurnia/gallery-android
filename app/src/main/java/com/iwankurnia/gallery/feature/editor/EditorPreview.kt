@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke as DrawStroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -220,6 +221,9 @@ private fun CropOverlay(c: EditorController, left: Float, top: Float, fw: Float,
         drawRect(shade, Offset(left, t), Size(l - left, b - t))
         drawRect(shade, Offset(r, t), Size(left + fw - r, b - t))
         val white = Color.White
+        // A soft dark halo under every white line keeps the frame and handles visible on bright photos.
+        val halo = Color.Black.copy(alpha = 0.45f)
+        drawRect(halo, Offset(l, t), Size(r - l, b - t), style = DrawStroke(width = 3.5.dp.toPx()))
         drawRect(white, Offset(l, t), Size(r - l, b - t), style = DrawStroke(width = 1.5.dp.toPx()))
         val grid = white.copy(alpha = 0.45f)
         for (i in 1..2) {
@@ -231,9 +235,14 @@ private fun CropOverlay(c: EditorController, left: Float, top: Float, fw: Float,
         val arm = 22.dp.toPx()
         val w = 4.dp.toPx()
         val o = w / 2
+        val haloW = w + 3.dp.toPx()
+        fun handle(from: Offset, to: Offset) {
+            drawLine(halo, from, to, haloW, cap = StrokeCap.Round)
+            drawLine(white, from, to, w, cap = StrokeCap.Round)
+        }
         fun corner(x: Float, y: Float, sx: Float, sy: Float) {
-            drawLine(white, Offset(x - sx * o, y - sy * o), Offset(x + sx * arm, y - sy * o), w)
-            drawLine(white, Offset(x - sx * o, y - sy * o), Offset(x - sx * o, y + sy * arm), w)
+            handle(Offset(x - sx * o, y - sy * o), Offset(x + sx * arm, y - sy * o))
+            handle(Offset(x - sx * o, y - sy * o), Offset(x - sx * o, y + sy * arm))
         }
         corner(l, t, 1f, 1f)
         corner(r, t, -1f, 1f)
@@ -244,12 +253,12 @@ private fun CropOverlay(c: EditorController, left: Float, top: Float, fw: Float,
         val mx = (l + r) / 2
         val my = (t + b) / 2
         if (hypot(r - l, 0f) > bar * 3) {
-            drawLine(white, Offset(mx - bar, t - o), Offset(mx + bar, t - o), w)
-            drawLine(white, Offset(mx - bar, b + o), Offset(mx + bar, b + o), w)
+            handle(Offset(mx - bar, t - o), Offset(mx + bar, t - o))
+            handle(Offset(mx - bar, b + o), Offset(mx + bar, b + o))
         }
         if (b - t > bar * 3) {
-            drawLine(white, Offset(l - o, my - bar), Offset(l - o, my + bar), w)
-            drawLine(white, Offset(r + o, my - bar), Offset(r + o, my + bar), w)
+            handle(Offset(l - o, my - bar), Offset(l - o, my + bar))
+            handle(Offset(r + o, my - bar), Offset(r + o, my + bar))
         }
     }
 }
