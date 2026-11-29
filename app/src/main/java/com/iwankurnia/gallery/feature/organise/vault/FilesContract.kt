@@ -66,6 +66,7 @@ internal object FilesContract {
     const val EXTRA_HASH = "hash"
     const val EXTRA_ITERATIONS = "iterations"
     const val EXTRA_FINGERPRINT = "fingerprint"
+    const val EXTRA_PIN_LENGTH = "pin_length"
     const val RESULT_OK = "ok"
     const val RESULT_ERROR = "error"
     const val RESULT_MESSAGE = "message"

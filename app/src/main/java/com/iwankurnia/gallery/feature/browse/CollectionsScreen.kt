@@ -135,6 +135,7 @@ fun CollectionsScreen(nav: NavController) {
                     if (settings.showHidden) {
                         val subtitle = when (val h = hidden) {
                             HiddenStatus.NeedsFiles -> "Needs Files"
+                            HiddenStatus.FilesOff -> "Files off"
                             HiddenStatus.Locked -> "Locked"
                             is HiddenStatus.Open -> formatCount(h.count)
                         }

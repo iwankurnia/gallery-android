@@ -177,7 +177,7 @@ internal fun TrashContent(nav: NavController) {
             onDismissRequest = { confirm = false },
             icon = { Icon(Icons.Outlined.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
             title = { Text("Delete ${SelectionLogic.items(t.size)} for good?") },
-            text = { Text("They are removed from this phone and cannot be brought back.") },
+            text = { Text((if (t.size == 1) "It is" else "They are") + " removed from this phone and cannot be brought back.") },
             confirmButton = {
                 Button(
                     onClick = {
@@ -194,7 +194,7 @@ internal fun TrashContent(nav: NavController) {
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
                 ) { Text("Delete for good") }
             },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Keep them") } },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text(if (t.size == 1) "Keep it" else "Keep them") } },
             shape = RoundedCornerShape(32.dp),
         )
     }

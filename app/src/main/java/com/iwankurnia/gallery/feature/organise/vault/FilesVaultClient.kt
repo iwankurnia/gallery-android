@@ -59,6 +59,8 @@ enum class FilesAccess {
     OTHER_SIGNER,
     /** Installed and signed alike, but Android hasn't granted Gallery the vault permission. */
     NO_PERMISSION,
+    /** Installed, but turned off in Android's settings (Apps > Files > Disable). */
+    DISABLED,
     READY,
 }
 
@@ -153,6 +155,7 @@ class FilesVaultClient(context: Context) : HiddenVault {
         .stateIn(scope, SharingStarted.Eagerly, statusOf(_access.value, false, 0))
 
     private fun statusOf(a: FilesAccess, unlocked: Boolean, count: Int): HiddenStatus = when {
+        a == FilesAccess.DISABLED -> HiddenStatus.FilesOff
         a != FilesAccess.READY -> HiddenStatus.NeedsFiles
         !unlocked -> HiddenStatus.Locked
         else -> HiddenStatus.Open(count)
@@ -201,7 +204,7 @@ class FilesVaultClient(context: Context) : HiddenVault {
 
     private fun checkAccess(): FilesAccess = try {
         val pm = app.packageManager
-        try {
+        val info = try {
             pm.getPackageInfo(FilesContract.PACKAGE, 0)
         } catch (e: PackageManager.NameNotFoundException) {
             return FilesAccess.MISSING
@@ -209,6 +212,8 @@ class FilesVaultClient(context: Context) : HiddenVault {
         when {
             // Same signing key, or the two apps can't share a vault (Files refuses anyone else anyway).
             pm.checkSignatures(app.packageName, FilesContract.PACKAGE) != PackageManager.SIGNATURE_MATCH -> FilesAccess.OTHER_SIGNER
+            // A turned-off app has no provider either; say so rather than "update Files".
+            info.applicationInfo?.enabled == false -> FilesAccess.DISABLED
             pm.resolveContentProvider(FilesContract.AUTHORITY, 0)?.packageName != FilesContract.PACKAGE -> FilesAccess.OLD_VERSION
             app.checkSelfPermission(FilesContract.PERMISSION) != PackageManager.PERMISSION_GRANTED -> FilesAccess.NO_PERMISSION
             else -> FilesAccess.READY
@@ -228,6 +233,7 @@ class FilesVaultClient(context: Context) : HiddenVault {
 
     private fun refreshNow() {
         val a = checkAccess()
+        if (a != _access.value) Log.i(TAG, "Files: ${_access.value} -> $a")
         _access.value = a
         if (a != FilesAccess.READY) {
             stopObserving()
@@ -470,6 +476,15 @@ class FilesVaultClient(context: Context) : HiddenVault {
                 if (SystemClock.elapsedRealtime() - backgroundedAt > GRACE_MS) lock()
             }
             graceUntil = 0L
+            // Whether Files is there and turned on is a quick PackageManager read: take it straight
+            // away, so the tile and Settings are right even if a vault call in the queue is slow.
+            scope.launch {
+                val a = checkAccess()
+                if (a != _access.value) {
+                    Log.i(TAG, "Files: ${_access.value} -> $a")
+                    _access.value = a
+                }
+            }
             refresh()
         }
 
@@ -495,13 +510,17 @@ class FilesVaultClient(context: Context) : HiddenVault {
 
     // ---- changing the vault -----------------------------------------------------------------
 
-    /** Hands Gallery 1.0's PIN record (and its fingerprint choice) to Files, which has none yet. */
-    suspend fun adoptPin(record: PinRecord, fingerprint: Boolean): FilesCall = withContext(Dispatchers.IO) {
+    /**
+     * Hands Gallery 1.0's PIN record (and its fingerprint choice) to Files, which has none yet.
+     * [pinLength], when known, lets Files' keypad submit by itself; without it Files shows an Unlock button.
+     */
+    suspend fun adoptPin(record: PinRecord, fingerprint: Boolean, pinLength: Int?): FilesCall = withContext(Dispatchers.IO) {
         call(FilesContract.METHOD_ADOPT_PIN, null, Bundle().apply {
             putByteArray(FilesContract.EXTRA_SALT, record.salt)
             putByteArray(FilesContract.EXTRA_HASH, record.hash)
             putInt(FilesContract.EXTRA_ITERATIONS, record.iterations)
             putBoolean(FilesContract.EXTRA_FINGERPRINT, fingerprint)
+            if (pinLength != null) putInt(FilesContract.EXTRA_PIN_LENGTH, pinLength)
         }).also { if (it is FilesCall.Ok) _hasPin.value = true }
     }
 
@@ -686,10 +705,15 @@ class FilesVaultClient(context: Context) : HiddenVault {
         startSafely(context, launch ?: getFilesIntent())
     }
 
-    /** The page to download Files. */
+    /** The page to download Files, or Files' page in Android's settings when it's only turned off. */
     fun getFiles(context: Context) = startSafely(context, getFilesIntent())
 
-    private fun getFilesIntent() = Intent(Intent.ACTION_VIEW, Uri.parse(FilesContract.RELEASES_URL))
+    private fun getFilesIntent() =
+        if (_access.value == FilesAccess.DISABLED) {
+            Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", FilesContract.PACKAGE, null))
+        } else {
+            Intent(Intent.ACTION_VIEW, Uri.parse(FilesContract.RELEASES_URL))
+        }
 
     private fun startSafely(context: Context, intent: Intent) {
         if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

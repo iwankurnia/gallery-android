@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
@@ -125,7 +126,10 @@ internal fun HiddenViewer(
         ) { page ->
             val entry = entries[page]
             if (entry.isVideo && playing == entry.id) {
-                VaultVideoPlayer(vault, entry, Modifier.fillMaxSize())
+                // The player view takes every touch, so swipe down is caught before it gets them.
+                Box(Modifier.fillMaxSize().swipeDownFirst(entry.id, onDrag = { dy -> dragY = (dragY + dy).coerceAtLeast(0f) }, onEnd = ::endDrag)) {
+                    VaultVideoPlayer(vault, entry, Modifier.fillMaxSize())
+                }
             } else {
                 ZoomablePage(
                     vault, entry,
@@ -289,3 +293,33 @@ private fun PillIcon(icon: ImageVector, description: String, tint: Color = Mater
 
 private fun formatWhen(millis: Long): String =
     if (millis <= 0) "Hidden" else SimpleDateFormat("d MMM yyyy, HH:mm", Locale.UK).format(Date(millis))
+
+/**
+ * Swipe down to close over a view that would otherwise swallow the touch (the video player):
+ * watches in the Initial pass, and once a one-finger drag is clearly downward takes it over, so
+ * the player gets a cancel instead. Taps and sideways drags still reach the player.
+ */
+private fun Modifier.swipeDownFirst(key: Any, onDrag: (Float) -> Unit, onEnd: (velocityY: Float) -> Unit): Modifier =
+    pointerInput(key) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val velocity = VelocityTracker()
+            var dismissing = false
+            var travel = Offset.Zero
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val c = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (!dismissing && event.changes.count { it.pressed } == 1) {
+                    travel += c.position - c.previousPosition
+                    if (travel.y > viewConfiguration.touchSlop && travel.y > abs(travel.x) * 1.5f) dismissing = true
+                }
+                if (dismissing) {
+                    velocity.addPosition(c.uptimeMillis, c.position)
+                    onDrag(c.position.y - c.previousPosition.y)
+                    event.changes.forEach { it.consume() }
+                    if (!c.pressed) onEnd(velocity.calculateVelocity().y)
+                }
+                if (event.changes.none { it.pressed }) break
+            }
+        }
+    }

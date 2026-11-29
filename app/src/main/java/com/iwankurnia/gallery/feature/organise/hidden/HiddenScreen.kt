@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.MoveToInbox
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.rounded.Add
@@ -268,7 +269,7 @@ private suspend fun moveIntoFiles(
             }
             MovePlan.Step.HAND_OVER_PIN -> {
                 handOverTried = true
-                when (val r = client.adoptPin(record ?: continue, fingerprint)) {
+                when (val r = client.adoptPin(record ?: continue, fingerprint, legacy.pinLength())) {
                     is FilesCall.Ok -> filesHasPin = true
                     // Files got a PIN of its own meanwhile; that one wins and the move asks for it.
                     is FilesCall.Error -> if (r.code == FilesContract.ERROR_HAS_PIN) filesHasPin = true else return r.message
@@ -407,6 +408,7 @@ private fun NeedsFiles(
         FilesAccess.OLD_VERSION -> "Hidden lives in the Files app now, and this version of Files can't share its vault yet. Update Files to hide photos and videos: both apps share one encrypted vault with one PIN."
         FilesAccess.OTHER_SIGNER -> "Hidden lives in the Files app now, but this copy of Files is signed by someone else, so it can't share its vault with Gallery. Install Files from its own page."
         FilesAccess.NO_PERMISSION -> "Hidden lives in the Files app now, but Android hasn't let Gallery into its vault yet. Install Gallery again over this one (nothing is lost) to fix it."
+        FilesAccess.DISABLED -> "Hidden lives in the Files app, which is turned off on this phone. Turn Files on again to open Hidden: nothing in the vault is lost."
         else -> "Hidden lives in the Files app now. Install Files to hide photos and videos: both apps share one encrypted vault with one PIN."
     }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -428,7 +430,8 @@ private fun NeedsFiles(
                     onAction = onUnhideOld,
                 )
             }
-            BigPill("Get Files", icon = Icons.Rounded.Download, onClick = onGetFiles)
+            if (access == FilesAccess.DISABLED) BigPill("Turn on Files", icon = Icons.Outlined.Settings, onClick = onGetFiles)
+            else BigPill("Get Files", icon = Icons.Rounded.Download, onClick = onGetFiles)
         }
     }
 }
@@ -716,8 +719,9 @@ private fun UnlockedVault(
     confirmDelete?.let { list ->
         ConfirmDialog(
             title = "Delete ${SelectionLogic.items(list.size)} for good?",
-            body = "They are removed from the vault on this phone and cannot be brought back.",
+            body = (if (list.size == 1) "It is" else "They are") + " removed from the vault on this phone and cannot be brought back.",
             confirm = "Delete for good",
+            dismiss = if (list.size == 1) "Keep it" else "Keep them",
             destructive = true,
             onConfirm = { confirmDelete = null; delete(list) },
             onDismiss = { confirmDelete = null },
@@ -774,6 +778,7 @@ internal fun ConfirmDialog(
     destructive: Boolean,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    dismiss: String = "Keep them",
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptics = rememberSelectionHaptics()
@@ -788,7 +793,7 @@ internal fun ConfirmDialog(
                 colors = if (destructive) ButtonDefaults.buttonColors(containerColor = scheme.error, contentColor = scheme.onError) else ButtonDefaults.buttonColors(),
             ) { Text(confirm) }
         },
-        dismissButton = { FilledTonalButton(onClick = onDismiss, shape = CircleShape) { Text("Keep them") } },
+        dismissButton = { FilledTonalButton(onClick = onDismiss, shape = CircleShape) { Text(dismiss) } },
         shape = RoundedCornerShape(32.dp),
     )
 }

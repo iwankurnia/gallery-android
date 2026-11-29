@@ -52,7 +52,11 @@ internal fun rememberFilesHider(client: FilesVaultClient, requester: MediaReques
     val unlock = rememberFilesUnlock(client)
     var askForFiles by remember { mutableStateOf(false) }
     if (askForFiles) {
-        NeedsFilesDialog(onGet = { askForFiles = false; client.getFiles(context) }, onDismiss = { askForFiles = false })
+        NeedsFilesDialog(
+            turnedOff = client.access.value == FilesAccess.DISABLED,
+            onGet = { askForFiles = false; client.getFiles(context) },
+            onDismiss = { askForFiles = false },
+        )
     }
     return remember(client, requester, unlock) {
         Hider { items, onProgress ->
@@ -194,13 +198,18 @@ internal fun KeepVaultOpenWhileShown(client: FilesVaultClient, onResume: () -> U
 
 /** Shown instead of hiding when Files isn't installed. Nothing has been touched. */
 @Composable
-internal fun NeedsFilesDialog(onGet: () -> Unit, onDismiss: () -> Unit) {
+internal fun NeedsFilesDialog(turnedOff: Boolean, onGet: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
         title = { Text("Hidden needs the Files app") },
-        text = { Text("Install Files to hide photos and videos. Gallery and Files share one encrypted vault.") },
-        confirmButton = { Button(onClick = onGet, shape = CircleShape) { Text("Get Files") } },
+        text = {
+            Text(
+                if (turnedOff) "Files is turned off on this phone. Turn it on again to hide photos and videos: nothing in the vault is lost."
+                else "Install Files to hide photos and videos. Gallery and Files share one encrypted vault.",
+            )
+        },
+        confirmButton = { Button(onClick = onGet, shape = CircleShape) { Text(if (turnedOff) "Turn on Files" else "Get Files") } },
         dismissButton = { FilledTonalButton(onClick = onDismiss, shape = CircleShape) { Text("Not now") } },
         shape = RoundedCornerShape(32.dp),
     )

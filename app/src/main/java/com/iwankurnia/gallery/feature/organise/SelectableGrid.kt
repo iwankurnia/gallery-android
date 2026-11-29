@@ -204,6 +204,8 @@ internal fun <T, K : Any> SelectableGrid(
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             val startIdx = hit(down.position) ?: return@awaitEachGesture
+            // A touch that lands while the grid is still flinging only stops it (as on iOS).
+            val stopsFling = state.isScrollInProgress
             val slop = viewConfiguration.touchSlop
             val outcome = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                 var result = Outcome.CANCEL
@@ -212,8 +214,10 @@ internal fun <T, K : Any> SelectableGrid(
                     if (ev.changes.count { it.pressed } > 1) break
                     val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                     if (ch.isConsumed) break
-                    if (!ch.pressed) { result = Outcome.TAP; break }
                     val d = ch.position - down.position
+                    // Lifted where it went down: a tap. Lifted elsewhere (the moves arrived late or
+                    // batched, as in a quick flick): a scroll, never a tap on the tile it began on.
+                    if (!ch.pressed) { result = if (d.getDistance() <= slop) Outcome.TAP else Outcome.CANCEL; break }
                     if (isSelecting && abs(d.x) > slop && abs(d.x) > abs(d.y)) { result = Outcome.DRAG; break }
                     if (d.getDistance() > slop) break
                 }
@@ -223,6 +227,7 @@ internal fun <T, K : Any> SelectableGrid(
             when (outcome) {
                 Outcome.CANCEL -> Unit
                 Outcome.TAP -> {
+                    if (stopsFling) return@awaitEachGesture
                     val item = currentItems.getOrNull(startIdx) ?: return@awaitEachGesture
                     if (isSelecting) { selection.toggle(currentOrder[startIdx]); haptics.tick() } else open(item)
                 }
@@ -236,10 +241,12 @@ internal fun <T, K : Any> SelectableGrid(
                             val ev = awaitPointerEvent(PointerEventPass.Initial)
                             val ch = ev.changes.firstOrNull { it.id == down.id }
                             ev.changes.forEach { it.consume() }
-                            if (ch == null || !ch.pressed) break
+                            if (ch == null) break
+                            // The lift counts too: with batched moves it can be the first event on the last tile.
+                            hit(ch.position)?.let { if (selection.dragTo(currentOrder, it)) tick() }
+                            if (!ch.pressed) break
                             lastPos = ch.position
                             autoSpeed = SelectionLogic.autoScrollSpeed(ch.position.y, size.height.toFloat(), edgePx, maxSpeed)
-                            hit(ch.position)?.let { if (selection.dragTo(currentOrder, it)) tick() }
                         }
                     } finally {
                         autoSpeed = 0f

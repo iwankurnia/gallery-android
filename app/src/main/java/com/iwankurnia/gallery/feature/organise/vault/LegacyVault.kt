@@ -65,6 +65,12 @@ class LegacyVault(context: Context) {
     /** The stored PIN record ("pbkdf2-sha256$…"), for handing over to Files. */
     fun pinRecord(): String? = pins.getString(K_HASH, null)
 
+    /**
+     * How many digits the PIN has, once it has been typed in 1.1 (Gallery 1.0 didn't keep it), so
+     * Files' keypad can submit by itself at that length. Null after a fingerprint-only unlock.
+     */
+    fun pinLength(): Int? = pins.getInt(K_PIN_LENGTH, 0).takeIf { it in PinHasher.MIN_LENGTH..PinHasher.MAX_LENGTH }
+
     init {
         scope.launch {
             try {
@@ -97,7 +103,8 @@ class LegacyVault(context: Context) {
         }
         val stored = pins.getString(K_HASH, null) ?: return@withContext PinResult.Wrong(PinPolicy.FREE_TRIES)
         if (PinHasher.verify(pin, stored)) {
-            pins.edit().putInt(K_FAILS, 0).remove(K_DEADLINE).remove(K_BOOT).remove(K_UNTIL_OLD).apply()
+            pins.edit().putInt(K_FAILS, 0).remove(K_DEADLINE).remove(K_BOOT).remove(K_UNTIL_OLD)
+                .putInt(K_PIN_LENGTH, pin.length).apply()
             PinResult.Ok
         } else {
             val missed = fails + 1
@@ -272,6 +279,7 @@ class LegacyVault(context: Context) {
         const val TAG = "LegacyVault"
         const val PIN_PREFS = "hidden_vault_pin"
         const val K_HASH = "pinHash"
+        const val K_PIN_LENGTH = "pinLength"
         const val K_FAILS = "fails"
         /** The old wall-clock wait (a changed clock skipped it); removed on the next PIN check. */
         const val K_UNTIL_OLD = "lockedUntil"

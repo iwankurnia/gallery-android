@@ -47,6 +47,8 @@ interface HiddenVault {
 sealed interface HiddenStatus {
     /** The Files app isn't installed (or can't share its vault with Gallery). */
     data object NeedsFiles : HiddenStatus
+    /** Files is installed but turned off in Android's settings; its vault is untouched. */
+    data object FilesOff : HiddenStatus
     data object Locked : HiddenStatus
     data class Open(val count: Int) : HiddenStatus
 }

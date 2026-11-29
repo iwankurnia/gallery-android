@@ -99,8 +99,12 @@ fun SettingsScreen(nav: NavController) {
                     s.showHidden, first = true, last = false,
                 ) { v -> store.update { it.copy(showHidden = v) } }
                 // The vault, its PIN and fingerprint belong to the Files app from 1.1.
-                val filesThere = hidden != HiddenStatus.NeedsFiles
-                LinkRow("PIN and fingerprint", if (filesThere) "Set in the Files app" else "Get Files", first = false, last = true) {
+                val label = when (hidden) {
+                    HiddenStatus.NeedsFiles -> "Get Files"
+                    HiddenStatus.FilesOff -> "Turn on Files"
+                    else -> "Set in the Files app"
+                }
+                LinkRow("PIN and fingerprint", label, first = false, last = true) {
                     vault.openFiles(context)
                 }
             }
@@ -111,6 +115,7 @@ fun SettingsScreen(nav: NavController) {
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
             )
         }
+        StatusBarScrim(Modifier.align(Alignment.TopCenter))
     }
 }
 
