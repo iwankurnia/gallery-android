@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Three fanned prints with a nine-lobe cookie sun; shares its palette, shadow and corners with the weather app icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+  <group android:scaleX="0.9" android:scaleY="0.9" android:pivotX="54" android:pivotY="56">
+    <group android:rotation="-18" android:pivotX="54" android:pivotY="86">
+      <path android:pathData="M46.5,28.5h18a11,11 0,0 1,11,11v26a11,11 0,0 1,-11,11h-18a11,11 0,0 1,-11,-11v-26a11,11 0,0 1,11,-11z" android:fillColor="#8C5028" android:fillAlpha="0.14" />
+      <path android:pathData="M45,26h18a11,11 0,0 1,11,11v26a11,11 0,0 1,-11,11h-18a11,11 0,0 1,-11,-11v-26a11,11 0,0 1,11,-11z" android:fillColor="#9FD0FF" />
+    </group>
+    <group android:rotation="-5" android:pivotX="54" android:pivotY="86">
+      <path android:pathData="M46.5,28.5h18a11,11 0,0 1,11,11v26a11,11 0,0 1,-11,11h-18a11,11 0,0 1,-11,-11v-26a11,11 0,0 1,11,-11z" android:fillColor="#8C5028" android:fillAlpha="0.14" />
+      <path android:pathData="M45,26h18a11,11 0,0 1,11,11v26a11,11 0,0 1,-11,11h-18a11,11 0,0 1,-11,-11v-26a11,11 0,0 1,11,-11z" android:fillColor="#FFB3CF" />
+    </group>
+    <group android:rotation="10" android:pivotX="54" android:pivotY="86">
+      <path android:pathData="M46.5,28.5h18a11,11 0,0 1,11,11v26a11,11 0,0 1,-11,11h-18a11,11 0,0 1,-11,-11v-26a11,11 0,0 1,11,-11z" android:fillColor="#8C5028" android:fillAlpha="0.18" />
+      <path android:pathData="M45,26h18a11,11 0,0 1,11,11v26a11,11 0,0 1,-11,11h-18a11,11 0,0 1,-11,-11v-26a11,11 0,0 1,11,-11z" android:fillColor="#FFFFFF" />
+      <group>
+        <clip-path android:pathData="M45,30h18a7,7 0,0 1,7,7v16a7,7 0,0 1,-7,7h-18a7,7 0,0 1,-7,-7v-16a7,7 0,0 1,7,-7z" />
+        <path android:pathData="M38,30h32v30h-32z" android:fillColor="#8FD3FF" />
+        <path android:pathData="M61.00,32.80 L61.52,33.02 L61.96,33.55 L62.31,34.11 L62.67,34.42 L63.14,34.41 L63.77,34.21 L64.44,34.08 L64.99,34.25 L65.25,34.75 L65.24,35.44 L65.15,36.09 L65.22,36.56 L65.59,36.86 L66.20,37.11 L66.80,37.45 L67.11,37.92 L66.98,38.48 L66.54,39.00 L66.05,39.44 L65.80,39.85 L65.89,40.31 L66.20,40.89 L66.44,41.54 L66.37,42.10 L65.92,42.44 L65.24,42.56 L64.58,42.58 L64.13,42.73 L63.91,43.15 L63.77,43.79 L63.54,44.44 L63.12,44.83 L62.55,44.80 L61.96,44.45 L61.44,44.05 L61.00,43.87 L60.56,44.05 L60.04,44.45 L59.45,44.80 L58.88,44.83 L58.46,44.44 L58.23,43.79 L58.09,43.15 L57.87,42.73 L57.42,42.58 L56.76,42.56 L56.08,42.44 L55.63,42.10 L55.56,41.54 L55.80,40.89 L56.11,40.31 L56.20,39.85 L55.95,39.44 L55.46,39.00 L55.02,38.48 L54.89,37.92 L55.20,37.45 L55.80,37.11 L56.41,36.86 L56.78,36.56 L56.85,36.09 L56.76,35.44 L56.75,34.75 L57.01,34.25 L57.56,34.08 L58.23,34.21 L58.86,34.41 L59.33,34.42 L59.69,34.11 L60.04,33.55 L60.48,33.02Z" android:fillColor="#FFD46B" />
+        <path android:pathData="M36,56Q46,44 56,52T74,50V62H36Z" android:fillColor="#7ACB72" />
+        <path android:pathData="M36,60Q48,52 60,58T74,57V62H36Z" android:fillColor="#46A85E" />
+      </group>
+      <path android:pathData="M54,64.8a2.2,2.2 0,1 1,0,4.4a2.2,2.2 0,1 1,0,-4.4z" android:fillColor="#FF8A5C" />
+    </group>
+  </group>
+</vector>

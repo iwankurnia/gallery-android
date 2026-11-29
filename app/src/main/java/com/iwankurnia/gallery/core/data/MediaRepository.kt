@@ -1,0 +1,156 @@
+package com.iwankurnia.gallery.core.data
+
+import android.content.ContentResolver
+import android.content.ContentUris
+import android.content.Context
+import android.database.ContentObserver
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import com.iwankurnia.gallery.core.model.Bucket
+import com.iwankurnia.gallery.core.model.MediaItem
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+
+/**
+ * Reads photos and videos from MediaStore and keeps the list fresh while anything on the phone
+ * changes (camera, downloads, trash, other apps). Lists are newest first by date taken.
+ */
+class MediaRepository(private val context: Context) {
+    private val resolver: ContentResolver = context.contentResolver
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Every photo and video not in the trash. Null until the first query has run. */
+    val media: StateFlow<List<MediaItem>?> =
+        changes().map { queryMedia(trashed = false) }
+            .flowOn(Dispatchers.IO)
+            .stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** Items in the trash, soonest to be deleted first. */
+    val trashed: StateFlow<List<MediaItem>?> =
+        changes().map { queryMedia(trashed = true).sortedBy { it.expiresAt } }
+            .flowOn(Dispatchers.IO)
+            .stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** Device folders, biggest first. */
+    val buckets: Flow<List<Bucket>> = media.map { list ->
+        (list ?: emptyList()).groupBy { it.bucketId }.map { (id, items) ->
+            Bucket(id, items.first().bucketName, items.first().relativePath, items.size, items.first())
+        }.sortedByDescending { it.count }
+    }
+
+    fun byId(id: Long): MediaItem? = media.value?.firstOrNull { it.id == id }
+
+    /** Forces a re-query, e.g. after permissions change. */
+    fun refresh() { resolver.notifyChange(FILES_URI, null) }
+
+    private fun changes(): Flow<Unit> = callbackFlow {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) { trySend(Unit) }
+        }
+        resolver.registerContentObserver(FILES_URI, true, observer)
+        trySend(Unit)
+        awaitClose { resolver.unregisterContentObserver(observer) }
+    }.conflate()
+
+    private fun queryMedia(trashed: Boolean): List<MediaItem> {
+        val projection = arrayOf(
+            MediaStore.Files.FileColumns._ID,
+            MediaStore.Files.FileColumns.MEDIA_TYPE,
+            MediaStore.Files.FileColumns.MIME_TYPE,
+            MediaStore.Files.FileColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.DATE_TAKEN,
+            MediaStore.Files.FileColumns.DATE_ADDED,
+            MediaStore.Files.FileColumns.WIDTH,
+            MediaStore.Files.FileColumns.HEIGHT,
+            MediaStore.Files.FileColumns.SIZE,
+            MediaStore.MediaColumns.DURATION,
+            MediaStore.MediaColumns.BUCKET_ID,
+            MediaStore.MediaColumns.BUCKET_DISPLAY_NAME,
+            MediaStore.MediaColumns.RELATIVE_PATH,
+            MediaStore.MediaColumns.IS_FAVORITE,
+            MediaStore.MediaColumns.ORIENTATION,
+            MediaStore.MediaColumns.DATE_EXPIRES,
+        )
+        val args = Bundle().apply {
+            putString(
+                ContentResolver.QUERY_ARG_SQL_SELECTION,
+                "${MediaStore.Files.FileColumns.MEDIA_TYPE} IN (?, ?)",
+            )
+            putStringArray(
+                ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS,
+                arrayOf(
+                    MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(),
+                    MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString(),
+                ),
+            )
+            putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, if (trashed) MediaStore.MATCH_ONLY else MediaStore.MATCH_EXCLUDE)
+            putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_EXCLUDE)
+        }
+        val out = ArrayList<MediaItem>()
+        runCatching {
+            resolver.query(FILES_URI, projection, args, null)?.use { c ->
+                val iId = c.getColumnIndexOrThrow(projection[0])
+                val iType = c.getColumnIndexOrThrow(projection[1])
+                val iMime = c.getColumnIndexOrThrow(projection[2])
+                val iName = c.getColumnIndexOrThrow(projection[3])
+                val iTaken = c.getColumnIndexOrThrow(projection[4])
+                val iAdded = c.getColumnIndexOrThrow(projection[5])
+                val iW = c.getColumnIndexOrThrow(projection[6])
+                val iH = c.getColumnIndexOrThrow(projection[7])
+                val iSize = c.getColumnIndexOrThrow(projection[8])
+                val iDur = c.getColumnIndexOrThrow(projection[9])
+                val iBucket = c.getColumnIndexOrThrow(projection[10])
+                val iBucketName = c.getColumnIndexOrThrow(projection[11])
+                val iPath = c.getColumnIndexOrThrow(projection[12])
+                val iFav = c.getColumnIndexOrThrow(projection[13])
+                val iOri = c.getColumnIndexOrThrow(projection[14])
+                val iExp = c.getColumnIndexOrThrow(projection[15])
+                while (c.moveToNext()) {
+                    val id = c.getLong(iId)
+                    val isVideo = c.getInt(iType) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
+                    val added = c.getLong(iAdded) * 1000
+                    val taken = c.getLong(iTaken).takeIf { it > 0 } ?: added
+                    val base = if (isVideo) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                    out += MediaItem(
+                        id = id,
+                        uri = ContentUris.withAppendedId(base, id),
+                        isVideo = isVideo,
+                        mimeType = c.getString(iMime) ?: "",
+                        displayName = c.getString(iName) ?: "",
+                        dateTaken = taken,
+                        dateAdded = added,
+                        width = c.getInt(iW),
+                        height = c.getInt(iH),
+                        sizeBytes = c.getLong(iSize),
+                        durationMs = c.getLong(iDur),
+                        bucketId = c.getLong(iBucket),
+                        bucketName = c.getString(iBucketName) ?: "Other",
+                        relativePath = c.getString(iPath) ?: "",
+                        isFavorite = c.getInt(iFav) == 1,
+                        orientation = c.getInt(iOri),
+                        expiresAt = c.getLong(iExp) * 1000,
+                    )
+                }
+            }
+        }
+        out.sortByDescending { it.dateTaken }
+        return out
+    }
+
+    companion object {
+        val FILES_URI: Uri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
+    }
+}
