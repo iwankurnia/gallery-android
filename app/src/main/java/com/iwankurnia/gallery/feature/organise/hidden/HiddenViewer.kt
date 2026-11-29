@@ -1,5 +1,13 @@
 package com.iwankurnia.gallery.feature.organise.hidden
 
+import kotlin.math.abs
+import kotlinx.coroutines.launch
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.Spring
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -92,17 +100,44 @@ internal fun HiddenViewer(
     val current = entries.getOrNull(pager.currentPage) ?: entries.last()
     LaunchedEffect(pager.currentPage) { playing = null }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        HorizontalPager(state = pager, key = { entries[it].id }, beyondViewportPageCount = 1, modifier = Modifier.fillMaxSize()) { page ->
+    // Swipe down to close, like the main viewer: the photo follows the finger and shrinks, the
+    // black fades; past 15% of the height (or a quick flick) it closes, otherwise it springs back.
+    val scope = rememberCoroutineScope()
+    var dragY by remember { mutableFloatStateOf(0f) }
+    var heightPx by remember { mutableFloatStateOf(1f) }
+    val progress = (dragY / (heightPx * 0.5f)).coerceIn(0f, 1f)
+    fun endDrag(velocityY: Float) {
+        if (dragY > heightPx * 0.15f || (velocityY > 1800f && dragY > heightPx * 0.03f)) onClose()
+        else scope.launch { animate(dragY, 0f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) { v, _ -> dragY = v } }
+    }
+
+    Box(Modifier.fillMaxSize().onSizeChanged { heightPx = it.height.toFloat().coerceAtLeast(1f) }.background(Color.Black.copy(alpha = 1f - 0.9f * progress))) {
+        HorizontalPager(
+            state = pager,
+            key = { entries[it].id },
+            beyondViewportPageCount = 1,
+            userScrollEnabled = dragY == 0f,
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                translationY = dragY
+                val s = 1f - 0.25f * progress
+                scaleX = s; scaleY = s
+            },
+        ) { page ->
             val entry = entries[page]
             if (entry.isVideo && playing == entry.id) {
                 VaultVideoPlayer(vault, entry, Modifier.fillMaxSize())
             } else {
-                ZoomablePage(vault, entry, onTap = { chrome = !chrome }, onPlay = { playing = entry.id })
+                ZoomablePage(
+                    vault, entry,
+                    onTap = { chrome = !chrome },
+                    onPlay = { playing = entry.id },
+                    onDismissDrag = { dy -> dragY = (dragY + dy).coerceAtLeast(0f) },
+                    onDismissEnd = ::endDrag,
+                )
             }
         }
 
-        AnimatedVisibility(chrome, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+        AnimatedVisibility(chrome && dragY == 0f, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxWidth().height(140.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.5f), Color.Transparent))))
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(200.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f)))))
@@ -145,7 +180,14 @@ internal fun HiddenViewer(
 }
 
 @Composable
-private fun ZoomablePage(vault: EncryptedVault, entry: VaultEntry, onTap: () -> Unit, onPlay: () -> Unit) {
+private fun ZoomablePage(
+    vault: EncryptedVault,
+    entry: VaultEntry,
+    onTap: () -> Unit,
+    onPlay: () -> Unit,
+    onDismissDrag: (Float) -> Unit,
+    onDismissEnd: (velocityY: Float) -> Unit,
+) {
     val bitmap by produceState<Bitmap?>(vault.cachedThumbnail(entry), entry.id) {
         val full = if (entry.isVideo) vault.thumbnail(entry, 1080) else vault.fullImage(entry)
         if (full != null) value = full
@@ -170,10 +212,28 @@ private fun ZoomablePage(vault: EncryptedVault, entry: VaultEntry, onTap: () -> 
             }
             .pointerInput(entry.id) {
                 awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val velocity = VelocityTracker()
+                    var dismissing = false
+                    var travel = Offset.Zero
                     do {
                         val event = awaitPointerEvent()
                         val fingers = event.changes.count { it.pressed }
+                        // One finger, not zoomed, mostly downward: swipe down to close.
+                        if (!dismissing && fingers == 1 && scale <= 1f) {
+                            event.changes.firstOrNull { it.id == down.id }?.let { c ->
+                                travel += c.position - c.previousPosition
+                                if (travel.y > viewConfiguration.touchSlop && travel.y > abs(travel.x) * 1.5f) dismissing = true
+                            }
+                        }
+                        if (dismissing) {
+                            val c = event.changes.firstOrNull { it.id == down.id } ?: event.changes.first()
+                            velocity.addPosition(c.uptimeMillis, c.position)
+                            onDismissDrag(c.position.y - c.previousPosition.y)
+                            event.changes.forEach { it.consume() }
+                            if (!c.pressed) onDismissEnd(velocity.calculateVelocity().y)
+                            continue
+                        }
                         if (fingers >= 2 || scale > 1f) {
                             scale = (scale * event.calculateZoom()).coerceIn(1f, 6f)
                             offset = if (scale <= 1f) Offset.Zero
