@@ -12,9 +12,10 @@ Expressive style. Everything happens on the phone: no account, no cloud, no AI.
 - **Editor**: 15 adjustments, 9 filters, crop with straighten and perspective, markup, video trim, mute
   and speed. Save replaces the photo (the original stays in the app, so Revert works) or saves a copy.
 - **Select**: glide across photos like iOS, with haptics; share, add to an album, hide, trash.
-- **Hidden**: photos and videos moved out of the shared folders and encrypted on the phone
-  (AES-256-GCM, key in the Android Keystore), unlocked with fingerprint or PIN. File managers and other
-  apps can't see them. Uninstalling the app or clearing its data deletes them.
+- **Hidden**: photos and videos moved out of the shared folders into the encrypted vault of the
+  [Files app](https://github.com/iwankurnia/files-android), shared by both apps with one PIN and
+  fingerprint (from 1.1; Hidden needs Files). File managers and other apps can't see them. Items hidden
+  with Gallery 1.0 move across with **Move now**. Uninstalling Files or clearing its data deletes them.
 - **Search**: by place, file name, folder, date, type, and colour (worked out on the phone).
 - **Map**: your photos on an OpenStreetMap map.
 - **Colours** follow the system: light or dark from the phone setting, colours from the wallpaper.
