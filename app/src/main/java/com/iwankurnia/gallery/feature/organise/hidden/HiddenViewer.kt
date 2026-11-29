@@ -111,7 +111,7 @@ internal fun HiddenViewer(
         else scope.launch { animate(dragY, 0f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) { v, _ -> dragY = v } }
     }
 
-    Box(Modifier.fillMaxSize().onSizeChanged { heightPx = it.height.toFloat().coerceAtLeast(1f) }.background(Color.Black.copy(alpha = 1f - 0.9f * progress))) {
+    Box(Modifier.fillMaxSize().onSizeChanged { heightPx = it.height.toFloat().coerceAtLeast(1f) }.background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 1f - 0.9f * progress))) {
         HorizontalPager(
             state = pager,
             key = { entries[it].id },
@@ -139,8 +139,8 @@ internal fun HiddenViewer(
 
         AnimatedVisibility(chrome && dragY == 0f, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxWidth().height(140.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.5f), Color.Transparent))))
-                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(200.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f)))))
+                Box(Modifier.fillMaxWidth().height(140.dp).background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.surface.copy(alpha = 0.7f), Color.Transparent))))
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(200.dp).background(Brush.verticalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.surface.copy(alpha = 0.75f)))))
 
                 Row(
                     Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -149,8 +149,8 @@ internal fun HiddenViewer(
                 ) {
                     ShadeButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back to Hidden", onClose)
                     Column(Modifier.weight(1f)) {
-                        Text(formatWhen(current.dateTaken), color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Text("Hidden · encrypted on this phone", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall)
+                        Text(formatWhen(current.dateTaken), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text("Hidden · encrypted on this phone", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
                     Box {
                         ShadeButton(Icons.Rounded.MoreVert, "More options") { menu = true }
@@ -260,7 +260,7 @@ private fun ZoomablePage(
             IconButton(
                 onClick = onPlay,
                 modifier = Modifier.size(72.dp),
-                colors = IconButtonDefaults.iconButtonColors(containerColor = Color.Black.copy(alpha = 0.45f), contentColor = Color.White),
+                colors = IconButtonDefaults.iconButtonColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f), contentColor = MaterialTheme.colorScheme.onSurface),
             ) { Icon(Icons.Rounded.PlayArrow, "Play", Modifier.size(40.dp)) }
         }
     }
@@ -278,7 +278,7 @@ private fun ShadeButton(icon: ImageVector, description: String, onClick: () -> U
     IconButton(
         onClick = onClick,
         modifier = Modifier.size(48.dp),
-        colors = IconButtonDefaults.iconButtonColors(containerColor = Color.Black.copy(alpha = 0.32f), contentColor = Color.White),
+        colors = IconButtonDefaults.iconButtonColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f), contentColor = MaterialTheme.colorScheme.onSurface),
     ) { Icon(icon, description) }
 }
 

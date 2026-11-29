@@ -110,11 +110,30 @@ internal class PhotoMapState {
         }
         val box = BoundingBox.fromGeoPointsSafe(points.map { GeoPoint(it.lat, it.lon) })
         val pad = (v.resources.displayMetrics.density * 56).toInt()
+        // Work the zoom and centre out from the view's own size: osmdroid's zoomToBoundingBox is
+        // unreliable right after the view is created and left the photos off-centre and too far out.
+        // The top 96 dp (Back, title) and the bottom 140 dp (place sheet) are kept clear.
+        val density = v.resources.displayMetrics.density
         val fit = {
-            v.zoomToBoundingBox(box.increaseByScale(1.15f), animate, pad)
-            if (v.zoomLevelDouble > 15.0) v.controller.setZoom(15.0)
+            // The full-screen map keeps its top bar (96 dp), place sheet (140 dp) and a pin label's
+            // width on the right (labels draw to the right of the point) clear. A small preview card
+            // has none of those, so it only gets the plain padding.
+            val full = v.height > 400 * density
+            val topRoom = if (full) (96 * density).toInt() else 0
+            val bottomRoom = if (full) (140 * density).toInt() else 0
+            val labelRoom = ((if (full) 150 else 120) * density).toInt()
+            val w = (v.width - 2 * pad - labelRoom).coerceAtLeast(v.width / 3)
+            val h = (v.height - (if (full) 0 else 2 * pad) - topRoom - bottomRoom).coerceAtLeast(v.height / 3)
+            val zoom = MapView.getTileSystem().getBoundingBoxZoom(box, w, h).coerceIn(3.0, 15.0)
+            v.controller.setZoom(zoom)
+            // Shift the centre so the photos sit in the clear band between the bars and the
+            // rightmost label fits.
+            val latShift = ((box.latNorth - box.latSouth) * ((bottomRoom - topRoom) / 2.0) / h).coerceIn(-10.0, 10.0)
+            val lonShift = ((box.lonEast - box.lonWest) * (labelRoom / 2.0) / w).coerceIn(-20.0, 20.0)
+            val centre = GeoPoint(box.centerLatitude - latShift, box.centerLongitude + lonShift)
+            if (animate) v.controller.animateTo(centre) else v.controller.setCenter(centre)
         }
-        if (v.width > 0 && v.height > 0) fit() else v.addOnFirstLayoutListener { _, _, _, _, _ -> fit() }
+        if (v.width > 0 && v.height > 0) v.post { fit() } else v.addOnFirstLayoutListener { _, _, _, _, _ -> v.post { fit() } }
     }
 
     fun focus(p: LatLon, zoom: Double = 14.0) {
@@ -170,7 +189,7 @@ internal fun PhotoMap(
         }
     }
     LaunchedEffect(dark) {
-        mapView.overlayManager.tilesOverlay.setColorFilter(if (dark) TilesOverlay.INVERT_COLORS else null)
+        mapView.overlayManager.tilesOverlay.setColorFilter(if (dark) DarkTiles else null)
         mapView.invalidate()
     }
     DisposableEffect(lifecycle, mapView) {
@@ -240,11 +259,38 @@ private fun ClusterPin(cluster: Cluster, cover: MediaItem, selected: Boolean, sh
         Row(Modifier.padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             MediaThumb(cover, Modifier.size(36.dp), shape = CircleShape, showBadges = false, sizePx = 128)
             Text(
-                listOfNotNull(name?.substringBefore(","), formatCount(cluster.count)).joinToString(" "),
+                // A pin holding a handful of photos names the neighbourhood; a bigger cluster (usually wider) names
+                // the city, the part after the comma ("Pinangsia, Jakarta Barat" -> "Jakarta Barat").
+                listOfNotNull(name?.let { n -> if (cluster.count >= 3 && n.contains(", ")) n.substringAfter(", ") else n.substringBefore(",") }, formatCount(cluster.count)).joinToString(" "),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                 maxLines = 1,
             )
         }
     }
+}
+
+/**
+ * Dark map tiles: invert, then turn the hue half way round so water stays bluish and land greyish
+ * (plain inversion turns OSM's colours purple and brown), then dim a touch.
+ */
+private val DarkTiles: android.graphics.ColorMatrixColorFilter by lazy {
+    val invert = android.graphics.ColorMatrix(floatArrayOf(
+        -1f, 0f, 0f, 0f, 255f,
+        0f, -1f, 0f, 0f, 255f,
+        0f, 0f, -1f, 0f, 255f,
+        0f, 0f, 0f, 1f, 0f,
+    ))
+    val r = 0.213f; val g = 0.715f; val b = 0.072f // luminance weights; a 180° hue turn has cos = -1, sin = 0
+    val hue = android.graphics.ColorMatrix(floatArrayOf(
+        2 * r - 1, 2 * g, 2 * b, 0f, 0f,
+        2 * r, 2 * g - 1, 2 * b, 0f, 0f,
+        2 * r, 2 * g, 2 * b - 1, 0f, 0f,
+        0f, 0f, 0f, 1f, 0f,
+    ))
+    val dim = android.graphics.ColorMatrix().apply { setScale(0.86f, 0.86f, 0.9f, 1f) }
+    android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply {
+        setConcat(hue, invert)
+        postConcat(dim)
+    })
 }

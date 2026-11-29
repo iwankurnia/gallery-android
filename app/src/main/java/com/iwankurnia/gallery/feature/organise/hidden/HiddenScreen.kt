@@ -308,8 +308,8 @@ private fun UnlockedVault(nav: NavController, vault: EncryptedVault) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     if (entries.isNotEmpty()) {
                         FloatingPill {
-                            PillAction(Icons.Rounded.CheckCircle, "Select", onClick = { haptics.tick(); selecting = true })
-                            PillAction(Icons.Outlined.LockOpen, "Unhide", onClick = { confirmUnhideAll = true })
+                            PillAction(Icons.Rounded.CheckCircle, "Select", onClick = { haptics.tick(); selecting = true }, fill = false)
+                            PillAction(Icons.Outlined.LockOpen, "Unhide", onClick = { confirmUnhideAll = true }, fill = false)
                         }
                     }
                     IconButton(

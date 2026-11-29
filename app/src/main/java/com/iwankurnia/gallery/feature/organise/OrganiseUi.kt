@@ -113,6 +113,8 @@ internal fun RowScope.PillAction(
     enabled: Boolean = true,
     container: Color = Color.Transparent,
     content: Color = MaterialTheme.colorScheme.onSurface,
+    /** True: share the pill's width with its siblings (full-width bars). False: wrap the content (centred pills). */
+    fill: Boolean = true,
 ) {
     Surface(
         onClick = onClick,
@@ -120,10 +122,10 @@ internal fun RowScope.PillAction(
         shape = CircleShape,
         color = container,
         contentColor = content,
-        modifier = Modifier.weight(1f).height(48.dp).alpha(if (enabled) 1f else 0.45f),
+        modifier = (if (fill) Modifier.weight(1f) else Modifier).height(48.dp).alpha(if (enabled) 1f else 0.45f),
     ) {
         Row(
-            Modifier.padding(horizontal = 10.dp),
+            Modifier.padding(horizontal = if (fill) 10.dp else 16.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {

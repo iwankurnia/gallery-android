@@ -91,7 +91,7 @@ internal fun TrashContent(nav: NavController) {
                         Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("Trash", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                             Text(
-                                "$countText Each is deleted for good 30 days after you moved it here.",
+                                if (list.isEmpty()) "Things you delete stay here for 30 days, then are deleted for good." else "$countText Each is deleted for good 30 days after you moved it here.",
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
