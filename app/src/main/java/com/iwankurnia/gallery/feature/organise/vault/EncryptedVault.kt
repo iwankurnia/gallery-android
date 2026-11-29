@@ -1,5 +1,7 @@
 package com.iwankurnia.gallery.feature.organise.vault
 
+import com.iwankurnia.gallery.core.data.publishPending
+
 import android.app.Activity
 import android.app.Application
 import android.content.ContentValues
@@ -438,10 +440,7 @@ class EncryptedVault(context: Context) : HiddenVault {
         return try {
             val out = resolver.openOutputStream(uri) ?: error("no output stream")
             out.use { o -> fileOf(e.id).inputStream().use { crypto.decrypt(it).use { s -> s.copyTo(o, 256 * 1024) } } }
-            resolver.update(uri, ContentValues().apply {
-                put(MediaStore.MediaColumns.IS_PENDING, 0)
-                if (e.dateTaken > 0) put(MediaStore.MediaColumns.DATE_TAKEN, e.dateTaken)
-            }, null, null)
+            publishPending(resolver, uri, e.dateTaken)
             true
         } catch (ex: Exception) {
             Log.e(TAG, "Could not unhide ${e.id}", ex)

@@ -49,3 +49,23 @@ object EditOriginals {
     fun staleNames(names: List<String>, keep: Set<Long>): List<String> =
         names.filter { n -> idOf(n)?.let { it !in keep } ?: false }
 }
+
+/**
+ * Publishes a file written with IS_PENDING = 1 and pins its capture date. Clearing IS_PENDING makes
+ * Android scan the file, and for EXIF without a timezone the scanner guesses one from the file's
+ * modified time ("now" for a file just written), shifting the date by hours, or falls back to "now"
+ * when there's no EXIF date at all. Setting DATE_TAKEN again after that scan keeps the original.
+ */
+fun publishPending(resolver: android.content.ContentResolver, uri: android.net.Uri, dateTaken: Long) {
+    resolver.update(uri, android.content.ContentValues().apply {
+        put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
+        if (dateTaken > 0) put(android.provider.MediaStore.MediaColumns.DATE_TAKEN, dateTaken)
+    }, null, null)
+    if (dateTaken > 0) {
+        runCatching {
+            resolver.update(uri, android.content.ContentValues().apply {
+                put(android.provider.MediaStore.MediaColumns.DATE_TAKEN, dateTaken)
+            }, null, null)
+        }
+    }
+}

@@ -1,5 +1,7 @@
 package com.iwankurnia.gallery.feature.photo
 
+import com.iwankurnia.gallery.core.data.publishPending
+
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ContentValues
@@ -86,7 +88,7 @@ internal object PhotoActions {
                     requireNotNull(input).copyTo(requireNotNull(output))
                 }
             }
-            resolver.update(target, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            publishPending(resolver, target, item.dateTaken)
             true
         }.getOrElse {
             runCatching { resolver.delete(target, null, null) }

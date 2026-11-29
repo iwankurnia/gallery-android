@@ -1,5 +1,7 @@
 package com.iwankurnia.gallery.feature.editor
 
+import com.iwankurnia.gallery.core.data.publishPending
+
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
@@ -191,10 +193,7 @@ object EditSaver {
         return try {
             resolver.openOutputStream(uri, "w")?.use { out -> file.inputStream().use { it.copyTo(out) } }
                 ?: error("No output stream")
-            resolver.update(uri, ContentValues().apply {
-                put(MediaStore.MediaColumns.IS_PENDING, 0)
-                put(MediaStore.MediaColumns.DATE_TAKEN, dateTaken)
-            }, null, null)
+            publishPending(resolver, uri, dateTaken)
             uri
         } catch (e: Exception) {
             runCatching { resolver.delete(uri, null, null) }
