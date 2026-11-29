@@ -9,3 +9,4 @@ local.properties
 captures/
 dist/
 test-media/out/
+.claude/

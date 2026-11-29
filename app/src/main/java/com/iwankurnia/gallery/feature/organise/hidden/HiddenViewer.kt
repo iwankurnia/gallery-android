@@ -1,0 +1,231 @@
+package com.iwankurnia.gallery.feature.organise.hidden
+
+import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.iwankurnia.gallery.core.ui.FloatingPill
+import com.iwankurnia.gallery.feature.organise.vault.EncryptedVault
+import com.iwankurnia.gallery.feature.organise.vault.VaultEntry
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Hidden-only viewer, drawn inside the Hidden screen (no route, so nothing outside the vault can
+ * open it): pager, pinch and double-tap zoom, videos play from the encrypted file.
+ */
+@Composable
+internal fun HiddenViewer(
+    vault: EncryptedVault,
+    entries: List<VaultEntry>,
+    startId: String,
+    onClose: () -> Unit,
+    onShare: (VaultEntry) -> Unit,
+    onUnhide: (VaultEntry) -> Unit,
+    onDelete: (VaultEntry) -> Unit,
+) {
+    BackHandler(onBack = onClose)
+    LaunchedEffect(entries.isEmpty()) { if (entries.isEmpty()) onClose() }
+    if (entries.isEmpty()) return
+    val pager = rememberPagerState(initialPage = entries.indexOfFirst { it.id == startId }.coerceAtLeast(0)) { entries.size }
+    var chrome by remember { mutableStateOf(true) }
+    var menu by remember { mutableStateOf(false) }
+    var playing by remember { mutableStateOf<String?>(null) }
+    val current = entries.getOrNull(pager.currentPage) ?: entries.last()
+    LaunchedEffect(pager.currentPage) { playing = null }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        HorizontalPager(state = pager, key = { entries[it].id }, beyondViewportPageCount = 1, modifier = Modifier.fillMaxSize()) { page ->
+            val entry = entries[page]
+            if (entry.isVideo && playing == entry.id) {
+                VaultVideoPlayer(vault, entry, Modifier.fillMaxSize())
+            } else {
+                ZoomablePage(vault, entry, onTap = { chrome = !chrome }, onPlay = { playing = entry.id })
+            }
+        }
+
+        AnimatedVisibility(chrome, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxWidth().height(140.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.5f), Color.Transparent))))
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(200.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f)))))
+
+                Row(
+                    Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ShadeButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back to Hidden", onClose)
+                    Column(Modifier.weight(1f)) {
+                        Text(formatWhen(current.dateTaken), color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text("Hidden · encrypted on this phone", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall)
+                    }
+                    Box {
+                        ShadeButton(Icons.Rounded.MoreVert, "More options") { menu = true }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Unhide, back to the library") },
+                                leadingIcon = { Icon(Icons.Outlined.LockOpen, null) },
+                                onClick = { menu = false; onUnhide(current) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Delete for good", color = MaterialTheme.colorScheme.error) },
+                                leadingIcon = { Icon(Icons.Rounded.DeleteForever, null, tint = MaterialTheme.colorScheme.error) },
+                                onClick = { menu = false; onDelete(current) },
+                            )
+                        }
+                    }
+                }
+
+                FloatingPill(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 24.dp)) {
+                    PillIcon(Icons.Rounded.IosShare, "Share") { onShare(current) }
+                    PillIcon(Icons.Outlined.LockOpen, "Unhide") { onUnhide(current) }
+                    PillIcon(Icons.Rounded.DeleteForever, "Delete for good", tint = MaterialTheme.colorScheme.error) { onDelete(current) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ZoomablePage(vault: EncryptedVault, entry: VaultEntry, onTap: () -> Unit, onPlay: () -> Unit) {
+    val bitmap by produceState<Bitmap?>(vault.cachedThumbnail(entry), entry.id) {
+        val full = if (entry.isVideo) vault.thumbnail(entry, 1080) else vault.fullImage(entry)
+        if (full != null) value = full
+    }
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(entry.id) {
+                detectTapGestures(
+                    onTap = { onTap() },
+                    onDoubleTap = { tap ->
+                        if (scale > 1f) { scale = 1f; offset = Offset.Zero } else {
+                            scale = 2.5f
+                            val centre = Offset(size.width / 2f, size.height / 2f)
+                            offset = clampOffset((centre - tap) * 1.5f, scale, size.width.toFloat(), size.height.toFloat())
+                        }
+                    },
+                )
+            }
+            .pointerInput(entry.id) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        val fingers = event.changes.count { it.pressed }
+                        if (fingers >= 2 || scale > 1f) {
+                            scale = (scale * event.calculateZoom()).coerceIn(1f, 6f)
+                            offset = if (scale <= 1f) Offset.Zero
+                            else clampOffset(offset + event.calculatePan(), scale, size.width.toFloat(), size.height.toFloat())
+                            event.changes.forEach { if (it.positionChanged()) it.consume() }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        bitmap?.let {
+            Image(
+                it.asImageBitmap(),
+                contentDescription = entry.displayName,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = scale; scaleY = scale
+                    translationX = offset.x; translationY = offset.y
+                },
+            )
+        }
+        if (entry.isVideo) {
+            IconButton(
+                onClick = onPlay,
+                modifier = Modifier.size(72.dp),
+                colors = IconButtonDefaults.iconButtonColors(containerColor = Color.Black.copy(alpha = 0.45f), contentColor = Color.White),
+            ) { Icon(Icons.Rounded.PlayArrow, "Play", Modifier.size(40.dp)) }
+        }
+    }
+}
+
+private fun clampOffset(o: Offset, scale: Float, w: Float, h: Float): Offset {
+    val maxX = w * (scale - 1f) / 2f
+    val maxY = h * (scale - 1f) / 2f
+    return Offset(o.x.coerceIn(-maxX, maxX), o.y.coerceIn(-maxY, maxY))
+}
+
+/** Round button on a soft shade, readable over any photo. */
+@Composable
+private fun ShadeButton(icon: ImageVector, description: String, onClick: () -> Unit) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.size(48.dp),
+        colors = IconButtonDefaults.iconButtonColors(containerColor = Color.Black.copy(alpha = 0.32f), contentColor = Color.White),
+    ) { Icon(icon, description) }
+}
+
+@Composable
+private fun PillIcon(icon: ImageVector, description: String, tint: Color = MaterialTheme.colorScheme.onSurface, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) { Icon(icon, description, tint = tint) }
+}
+
+private fun formatWhen(millis: Long): String =
+    if (millis <= 0) "Hidden" else SimpleDateFormat("d MMM yyyy, HH:mm", Locale.UK).format(Date(millis))

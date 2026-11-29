@@ -37,5 +37,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Hidden vault: short-lived decrypted copies for the share sheet only (feature.organise). -->
+        <provider
+            android:name=".feature.organise.vault.VaultShareProvider"
+            android:authorities="${applicationId}.vaultshare"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

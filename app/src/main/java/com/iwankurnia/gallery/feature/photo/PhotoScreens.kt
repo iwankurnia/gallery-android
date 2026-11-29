@@ -1,19 +1,18 @@
 package com.iwankurnia.gallery.feature.photo
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.navigation.NavController
 import com.iwankurnia.gallery.core.model.MediaSource
 
-// Placeholders: the photo agent replaces these with the real screens (same signatures).
-@Composable fun ViewerScreen(nav: NavController, source: MediaSource, startId: Long) = Placeholder("Viewer")
-@Composable fun SlideshowScreen(nav: NavController, source: MediaSource, startId: Long) = Placeholder("Slideshow")
+/*
+ * Entry points called by nav/AppNavHost.kt. The viewer lives in ViewerScreen.kt (with the chrome,
+ * zoom, video, info sheet and dialogs beside it); the slideshow in SlideshowScreen.kt.
+ */
 
+/** One photo or video at a time over [source], starting at [startId]; Back returns to the list. */
 @Composable
-internal fun Placeholder(name: String) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(name) }
-}
+fun ViewerScreen(nav: NavController, source: MediaSource, startId: Long) = ViewerRoot(nav, source, startId)
+
+/** Manual slideshow over the photos in [source], starting at [startId]. */
+@Composable
+fun SlideshowScreen(nav: NavController, source: MediaSource, startId: Long) = SlideshowRoot(nav, source, startId)
