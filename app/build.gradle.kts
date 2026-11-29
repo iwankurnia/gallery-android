@@ -31,7 +31,12 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8 shrinking: the debug APK carried whole libraries (all Material icons, Media3,
+            // osmdroid) and weighed 81 MB. Signed with the same debug key as before, so a release
+            // installs over a debug build and the Files vault's signature permission still matches.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
