@@ -22,7 +22,12 @@ internal object VaultKeystore {
     fun key(): SecretKey {
         cached?.let { return it }
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        val existing = ks.getKey(ALIAS, null) as? SecretKey
+        // Only ever make a key when none exists. If the alias is there but the key can't be read
+        // right now (a Keystore hiccup), fail instead: a new key under the same alias would make
+        // every hidden file unreadable for good. The vault reports itself unavailable and retries.
+        val existing = if (ks.containsAlias(ALIAS)) {
+            ks.getKey(ALIAS, null) as? SecretKey ?: throw IllegalStateException("Vault key exists but could not be read")
+        } else null
         val key = existing ?: try {
             generate(strongBox = true)
         } catch (e: Exception) {
