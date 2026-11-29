@@ -108,6 +108,9 @@ internal fun HiddenContent(nav: NavController) {
 private fun SecureWindow() {
     val activity = LocalContext.current.findActivity()
     DisposableEffect(activity) {
+        // Testing only: `adb shell setprop debug.gallery.allow_screenshots 1` lets screenshots through
+        // so the vault can be checked on an emulator. Apps can't set debug.* properties; only adb can.
+        if (screenshotsAllowedForTesting()) return@DisposableEffect onDispose { }
         activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         onDispose { activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
     }
@@ -301,7 +304,8 @@ private fun UnlockedVault(nav: NavController, vault: EncryptedVault) {
                     )
                 }
             } else {
-                Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // The pill sits in the true centre; + hangs on the right edge (alone, it centres).
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     if (entries.isNotEmpty()) {
                         FloatingPill {
                             PillAction(Icons.Rounded.CheckCircle, "Select", onClick = { haptics.tick(); selecting = true })
@@ -310,7 +314,7 @@ private fun UnlockedVault(nav: NavController, vault: EncryptedVault) {
                     }
                     IconButton(
                         onClick = { nav.navigate(SelectRoute(MediaSource.All.encode(), mode = "pick", hide = true)) },
-                        modifier = Modifier.size(60.dp),
+                        modifier = Modifier.align(if (entries.isNotEmpty()) Alignment.CenterEnd else Alignment.Center).size(60.dp),
                         colors = IconButtonDefaults.iconButtonColors(containerColor = scheme.primary, contentColor = scheme.onPrimary),
                     ) { Icon(Icons.Rounded.Add, "Hide more photos", Modifier.size(28.dp)) }
                 }
@@ -418,3 +422,9 @@ internal fun ConfirmDialog(
         shape = RoundedCornerShape(32.dp),
     )
 }
+
+@android.annotation.SuppressLint("PrivateApi")
+private fun screenshotsAllowedForTesting(): Boolean = runCatching {
+    val get = Class.forName("android.os.SystemProperties").getMethod("get", String::class.java, String::class.java)
+    get.invoke(null, "debug.gallery.allow_screenshots", "0") == "1"
+}.getOrDefault(false)

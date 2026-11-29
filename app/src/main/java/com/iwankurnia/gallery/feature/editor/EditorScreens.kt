@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -409,6 +410,15 @@ private fun EditorContent(nav: NavController, item: MediaItem) {
                         )
                     }
                 }
+                // Save lives top-right (like iOS's Done) so the tabs pill below can sit in the true centre.
+                Button(
+                    onClick = ::onSave,
+                    shape = CircleShape,
+                    modifier = Modifier.padding(start = 4.dp).height(44.dp),
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    enabled = busy == null && (item.isVideo || c.preview != null),
+                    colors = ButtonDefaults.buttonColors(),
+                ) { Text("Save", fontSize = 15.sp, fontWeight = FontWeight.Bold) }
             }
 
             // Preview
@@ -430,29 +440,20 @@ private fun EditorContent(nav: NavController, item: MediaItem) {
                 }
             }
 
-            // Tabs + Save
-            Row(
+            // Tabs: one pill in the true centre.
+            Box(
                 Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentAlignment = Alignment.Center,
             ) {
                 Row(
                     Modifier
-                        .weight(1f)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .padding(5.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     c.tabs.forEach { t -> TabPill(t, c.tab == t) { c.tab = t } }
                 }
-                Button(
-                    onClick = ::onSave,
-                    shape = CircleShape,
-                    modifier = Modifier.height(56.dp),
-                    enabled = busy == null && (item.isVideo || c.preview != null),
-                    colors = ButtonDefaults.buttonColors(),
-                ) { Text("Save", fontSize = 15.sp, fontWeight = FontWeight.Bold) }
             }
         }
 

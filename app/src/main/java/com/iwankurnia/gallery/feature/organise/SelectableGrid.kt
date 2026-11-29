@@ -179,11 +179,17 @@ internal fun <T, K : Any> SelectableGrid(
 
     fun tick() = haptics.tick()
 
-    fun hit(pos: Offset): Int? = state.layoutInfo.visibleItemsInfo.firstOrNull {
-        it.contentType == TILE &&
-            pos.x >= it.offset.x && pos.x < it.offset.x + it.size.width &&
-            pos.y >= it.offset.y && pos.y < it.offset.y + it.size.height
-    }?.let { currentIndexOf[it.key] }
+    // Item offsets count from the end of the top content padding (viewportStartOffset is minus that
+    // padding), while pointer positions count from the top of the grid; line them up first.
+    fun hit(pos: Offset): Int? {
+        val info = state.layoutInfo
+        val y = pos.y + info.viewportStartOffset
+        return info.visibleItemsInfo.firstOrNull {
+            it.contentType == TILE &&
+                pos.x >= it.offset.x && pos.x < it.offset.x + it.size.width &&
+                y >= it.offset.y && y < it.offset.y + it.size.height
+        }?.let { currentIndexOf[it.key] }
+    }
 
     LaunchedEffect(autoSpeed != 0f) {
         if (autoSpeed == 0f) return@LaunchedEffect

@@ -223,8 +223,10 @@ fun LibraryScreen(nav: NavController, startZoom: String) {
     }
     fun anchorAt(focal: Offset): Anchor? {
         val l = layout ?: return null
+        // Item offsets start after the top content padding; the focal point is measured from the grid top.
+        val fy = focal.y + grid.layoutInfo.viewportStartOffset
         val hit = grid.layoutInfo.visibleItemsInfo.firstOrNull {
-            focal.x >= it.offset.x && focal.x <= it.offset.x + it.size.width && focal.y >= it.offset.y && focal.y <= it.offset.y + it.size.height
+            focal.x >= it.offset.x && focal.x <= it.offset.x + it.size.width && fy >= it.offset.y && fy <= it.offset.y + it.size.height
         } ?: return firstVisibleAnchor()
         return when (val cell = l.cells.getOrNull(hit.index - topItems(l))) {
             is TileCell -> Anchor(cell.item.id, cell.date, focal.y)

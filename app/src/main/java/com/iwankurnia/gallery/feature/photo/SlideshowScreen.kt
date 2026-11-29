@@ -298,11 +298,9 @@ private fun SlideshowContent(nav: NavController, all: List<MediaItem>, startId: 
                             color = colours.content,
                         )
                     }
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    // One centred group: previous, play/pause (accent, in the middle), next, then
+                    // seconds and loop. Nothing beside it, so it stays in the true centre.
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
                         Surface(shape = CircleShape, color = colours.pill, contentColor = colours.onPill) {
                             Row(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                                 val clear = Color.Transparent
@@ -310,11 +308,22 @@ private fun SlideshowContent(nav: NavController, all: List<MediaItem>, startId: 
                                 val next = SlideshowRules.next(index, photos.size, loop)
                                 CircleButton(
                                     Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Previous photo", { prev?.let(::go) },
-                                    clear, colours.onPill, size = 52.dp, enabled = prev != null,
+                                    clear, colours.onPill, size = 48.dp, enabled = prev != null,
+                                )
+                                CircleButton(
+                                    if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    if (playing) "Pause" else "Play",
+                                    {
+                                        if (!playing && progress.value >= 1f) {
+                                            go(SlideshowRules.next(index, photos.size, loop) ?: 0)
+                                        }
+                                        playing = !playing
+                                    },
+                                    colours.accent, colours.onAccent, size = 56.dp, iconSize = 26.dp,
                                 )
                                 CircleButton(
                                     Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Next photo", { next?.let(::go) },
-                                    clear, colours.onPill, size = 52.dp, enabled = next != null,
+                                    clear, colours.onPill, size = 48.dp, enabled = next != null,
                                 )
                                 PillToggle("$seconds s", selected = false, colours = colours, description = "Seconds per photo: $seconds") {
                                     seconds = SlideshowRules.nextSeconds(seconds)
@@ -324,17 +333,6 @@ private fun SlideshowContent(nav: NavController, all: List<MediaItem>, startId: 
                                 }
                             }
                         }
-                        CircleButton(
-                            if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            if (playing) "Pause" else "Play",
-                            {
-                                if (!playing && progress.value >= 1f) {
-                                    go(SlideshowRules.next(index, photos.size, loop) ?: 0)
-                                }
-                                playing = !playing
-                            },
-                            colours.accent, colours.onAccent, size = 64.dp, iconSize = 28.dp,
-                        )
                     }
                 }
             }

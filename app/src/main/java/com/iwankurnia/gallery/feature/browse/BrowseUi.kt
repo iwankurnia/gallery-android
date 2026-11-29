@@ -207,10 +207,11 @@ internal fun LibraryBar(
         val small = if (compact) 48.dp else 56.dp
         val big = if (compact) 52.dp else 60.dp
         val segPad = if (compact) 8.dp else 11.dp
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // The zoom pill sits in the exact centre; Collections and Search sit at the two edges.
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             val collectionsOn = selection is BarSelection.Collections
             RoundButton(
-                Icons.Rounded.GridView, "Collections", onCollections, size = small,
+                Icons.Rounded.GridView, "Collections", onCollections, Modifier.align(Alignment.CenterStart), size = small,
                 container = if (collectionsOn) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
                 content = if (collectionsOn) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
             )
@@ -237,7 +238,7 @@ internal fun LibraryBar(
                 }
             }
             RoundButton(
-                Icons.Rounded.Search, "Search photos", onSearch, size = big,
+                Icons.Rounded.Search, "Search photos", onSearch, Modifier.align(Alignment.CenterEnd), size = big,
                 container = MaterialTheme.colorScheme.primary, content = MaterialTheme.colorScheme.onPrimary,
             )
         }

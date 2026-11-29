@@ -144,8 +144,10 @@ fun MediaListScreen(nav: NavController, source: MediaSource, title: String, subt
         pinch.settlePending()
     }
     fun anchorAt(focal: Offset): Pair<Long, Float>? {
+        // Item offsets start after the top content padding; the focal point is measured from the grid top.
+        val fy = focal.y + grid.layoutInfo.viewportStartOffset
         val hit = grid.layoutInfo.visibleItemsInfo.firstOrNull {
-            focal.x >= it.offset.x && focal.x <= it.offset.x + it.size.width && focal.y >= it.offset.y && focal.y <= it.offset.y + it.size.height
+            focal.x >= it.offset.x && focal.x <= it.offset.x + it.size.width && fy >= it.offset.y && fy <= it.offset.y + it.size.height
         } ?: return null
         return sorted?.getOrNull(hit.index - LIST_HEADER_ITEMS)?.let { it.id to focal.y }
     }
@@ -251,10 +253,10 @@ fun MediaListScreen(nav: NavController, source: MediaSource, title: String, subt
 
         StatusBarScrim(Modifier.align(Alignment.TopCenter))
         BottomScrim(Modifier.align(Alignment.BottomCenter), height = 150 + navBottom.value.roundToInt())
-        Row(
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        // The pill sits in the true centre; the album's + hangs on the right edge.
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            contentAlignment = Alignment.Center,
         ) {
             FloatingPill {
                 PillAction("Select", Icons.Rounded.CheckCircle, enabled = !sorted.isNullOrEmpty()) { nav.navigate(SelectRoute(encoded)) }
@@ -264,6 +266,7 @@ fun MediaListScreen(nav: NavController, source: MediaSource, title: String, subt
                 RoundButton(
                     Icons.Rounded.Add, "Add photos to this album",
                     { nav.navigate(SelectRoute(MediaSource.All.encode(), mode = "pick", albumId = album.id)) },
+                    Modifier.align(Alignment.CenterEnd),
                     size = 60.dp, container = MaterialTheme.colorScheme.primary, content = MaterialTheme.colorScheme.onPrimary,
                 )
             }

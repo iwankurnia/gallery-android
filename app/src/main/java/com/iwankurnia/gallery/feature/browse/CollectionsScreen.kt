@@ -64,6 +64,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.iwankurnia.gallery.appContainer
@@ -218,10 +223,16 @@ private fun LatestStrip(items: List<MediaItem>) {
 @Composable
 private fun TonalTile(label: String, value: String, icon: ImageVector, container: Color, content: Color, modifier: Modifier, onClick: () -> Unit) {
     Surface(onClick = onClick, shape = RoundedCornerShape(24.dp), color = container, contentColor = content, modifier = modifier.height(92.dp)) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 14.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Icon(icon, null, Modifier.size(22.dp))
             Column {
-                Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // Four tiles share a phone's width: shrink a long label ("Favourites") rather than cut it.
+                BasicText(
+                    label,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, color = LocalContentColor.current),
+                    maxLines = 1,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 14.sp, stepSize = 0.5.sp),
+                )
                 Text(value, style = MaterialTheme.typography.labelMedium, modifier = Modifier.alpha(0.85f), maxLines = 1)
             }
         }
@@ -237,7 +248,10 @@ internal fun FolderCookie(b: Bucket, modifier: Modifier = Modifier, coverSize: I
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         MediaThumb(b.cover, Modifier.size(coverSize.dp), shape = Cookie9, showBadges = false, sizePx = 256)
-        Text(b.name, style = MaterialTheme.typography.bodyMedium, fontWeight = if (showCount) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            b.name, style = MaterialTheme.typography.bodyMedium, fontWeight = if (showCount) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, lineHeight = 17.sp,
+        )
         if (showCount) Caption(formatCount(b.count))
     }
 }

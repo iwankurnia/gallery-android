@@ -18,6 +18,10 @@ https://claude.ai/artifact/4thZuq5NmkygU3noxhGN7r (Dark and Light pages; every s
 - **Every button is a full pill or a circle** (`CircleShape` / fully rounded). Cards and sheets use big
   corners (24-32 dp). The nine-lobe cookie (`Cookie9`, `CookieShape`) is the signature shape: folders,
   the Hidden vault, the selection count.
+- **Group pills sit in the true centre** (Iwan, 2026-11-30): a pill that groups tabs or several buttons is
+  centred against the screen; a lone round button that goes with it (Edit, +, Search, Play) hangs on an
+  edge and never pushes the pill off-centre. Too wide to fit? Move the extra action (the editor's Save went
+  top-right) or put the round button inside the pill as its centre item (the slideshow's Play).
 - **Thumb-first**: main actions live in a floating pill toolbar at the bottom (`FloatingPill`) with a
   separate round FAB-like button beside it; big titles sit high (`ScreenTitle`, headlineLarge).
 - British English in all UI text ("Favourites", "colour", "Customise").
