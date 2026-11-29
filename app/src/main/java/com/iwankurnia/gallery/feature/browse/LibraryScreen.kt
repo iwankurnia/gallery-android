@@ -1,0 +1,611 @@
+package com.iwankurnia.gallery.feature.browse
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.navigation.NavController
+import com.iwankurnia.gallery.appContainer
+import com.iwankurnia.gallery.core.data.MediaFilters
+import com.iwankurnia.gallery.core.model.MediaItem
+import com.iwankurnia.gallery.core.model.MediaSource
+import com.iwankurnia.gallery.core.model.SortBy
+import com.iwankurnia.gallery.core.ui.BottomScrim
+import com.iwankurnia.gallery.core.ui.MediaThumb
+import com.iwankurnia.gallery.core.ui.RoundIconButton
+import com.iwankurnia.gallery.core.ui.formatBytes
+import com.iwankurnia.gallery.nav.CollectionsRoute
+import com.iwankurnia.gallery.nav.HiddenRoute
+import com.iwankurnia.gallery.nav.SearchRoute
+import com.iwankurnia.gallery.nav.SelectRoute
+import com.iwankurnia.gallery.nav.SettingsRoute
+import com.iwankurnia.gallery.nav.ViewerRoute
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlin.math.roundToInt
+
+// ---- Cells: one flat list per view, built off the main thread ----
+
+internal sealed interface LibCell {
+    val key: Any
+    /** Date this cell stands for (newest item); used for anchoring and the fast-scroll bubble. */
+    val date: Long
+    val type: String
+}
+
+internal data class DayHeaderCell(val epochDay: Long, val title: String, val items: List<MediaItem>, override val date: Long) : LibCell {
+    override val key: Any get() = "d$epochDay"
+    override val type: String get() = "dayHeader"
+}
+
+internal data class MonthHeaderCell(val monthKey: Long, val title: String, val total: Int, val shown: Int, override val date: Long) : LibCell {
+    override val key: Any get() = "m$monthKey"
+    override val type: String get() = "monthHeader"
+}
+
+internal data class LeadCell(val epochDay: Long, val items: List<MediaItem>, val roundBottom: Boolean, override val date: Long) : LibCell {
+    override val key: Any get() = "l$epochDay"
+    override val type: String get() = "lead"
+}
+
+internal data class TileCell(val item: MediaItem, val corners: Corners, override val date: Long) : LibCell {
+    override val key: Any get() = item.id
+    override val type: String get() = "tile"
+}
+
+internal data class YearCell(val year: Int, val cover: MediaItem, val count: Int, override val date: Long) : LibCell {
+    override val key: Any get() = "y$year"
+    override val type: String get() = "year"
+}
+
+private const val MONTH_SAMPLE = 6
+
+/** Everything a view needs, built together so the grid never shows cells with the wrong column count. */
+internal data class LibraryLayout(val zoom: Zoom, val sort: SortBy, val natural: Boolean, val cells: List<LibCell>)
+
+internal fun buildLibrary(media: List<MediaItem>, zoom: Zoom, sort: SortBy, natural: Boolean, zone: ZoneId, today: LocalDate): LibraryLayout {
+    val cells = ArrayList<LibCell>(media.size + media.size / 4)
+    when (zoom) {
+        Zoom.ALL -> {
+            val sorted = if (sort == SortBy.DATE_TAKEN && natural) media else MediaFilters.sort(media, sort, isDescending(sort, natural))
+            val n = sorted.size
+            sorted.forEachIndexed { i, m ->
+                cells += TileCell(m, cornersFor(i, n, 5), if (sort == SortBy.DATE_ADDED) m.dateAdded else m.dateTaken)
+            }
+        }
+        Zoom.DAYS -> for (g in groupByDay(media, zone) { it.dateTaken }) {
+            val date = g.items.first().dateTaken
+            cells += DayHeaderCell(g.key, dayTitle(LocalDate.ofEpochDay(g.key), today), g.items, date)
+            val rest: List<MediaItem>
+            if (g.items.size >= 3) {
+                rest = g.items.subList(3, g.items.size)
+                cells += LeadCell(g.key, g.items.subList(0, 3), rest.isEmpty(), date)
+            } else {
+                rest = g.items
+            }
+            val lead = g.items.size >= 3
+            rest.forEachIndexed { i, m -> cells += TileCell(m, cornersFor(i, rest.size, 3, roundTop = !lead), m.dateTaken) }
+        }
+        Zoom.MONTHS -> for (g in groupByMonth(media, zone) { it.dateTaken }) {
+            val shown = sampleEvenly(g.items, MONTH_SAMPLE)
+            cells += MonthHeaderCell(g.key, monthTitle(monthKeyToYearMonth(g.key), today), g.items.size, shown.size, g.items.first().dateTaken)
+            shown.forEachIndexed { i, m -> cells += TileCell(m, cornersFor(i, shown.size, 2), m.dateTaken) }
+        }
+        Zoom.YEARS -> for (g in groupByYear(media, zone) { it.dateTaken }) {
+            // Cover: the newest photo that isn't a screenshot, else the newest item.
+            val cover = g.items.firstOrNull { !it.isScreenshot && !it.isVideo } ?: g.items.first()
+            cells += YearCell(g.key.toInt(), cover, g.items.size, g.items.first().dateTaken)
+        }
+    }
+    return LibraryLayout(zoom, sort, natural, cells)
+}
+
+/** End of [year] in epoch ms, for anchoring a jump. */
+private fun endOfYear(year: Int, zone: ZoneId): Long = LocalDate.of(year, 12, 31).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1
+
+// ---- Screen ----
+
+/** Where to land after the view changes: a photo (kept under the finger at [y]) or a moment in time. */
+internal data class Anchor(val itemId: Long? = null, val date: Long? = null, val y: Float? = null)
+
+private fun topItems(l: LibraryLayout?): Int = if (l?.zoom == Zoom.ALL) 2 else 1 // title row (+ sort bar)
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun LibraryScreen(nav: NavController, startZoom: String) {
+    val app = appContainer()
+    val media by app.media.media.collectAsState()
+    var zoom by rememberSaveable { mutableStateOf(Zoom.from(startZoom)) }
+    var sort by rememberSaveable { mutableStateOf(SortBy.DATE_TAKEN) }
+    var natural by rememberSaveable { mutableStateOf(true) }
+    val grid = rememberLazyGridState()
+    val zone = remember { ZoneId.systemDefault() }
+    val scope = rememberCoroutineScope()
+    val pinch = rememberPinchState()
+    val preview = rememberPreviewState()
+    val density = LocalDensity.current
+    var boxSize by remember { mutableStateOf(IntSize.Zero) }
+    // The photo under the fingers when a pinch began.
+    val pinchAnchor = remember { arrayOfNulls<Anchor>(1) }
+
+    val layout by produceState<LibraryLayout?>(null, media, zoom, sort, natural) {
+        val list = media ?: return@produceState
+        value = withContext(Dispatchers.Default) { buildLibrary(list, zoom, sort, natural, zone, LocalDate.now(zone)) }
+    }
+    val top = topItems(layout)
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val padTopPx = with(density) { (statusTop + 12.dp).toPx() }
+
+    // Anchor: when the view changes, land on the same photo or moment in time.
+    var anchor by remember { mutableStateOf<Anchor?>(null) }
+    fun firstVisibleAnchor(): Anchor? {
+        val t = topItems(layout)
+        if (grid.firstVisibleItemIndex < t) return null
+        return layout?.cells?.getOrNull(grid.firstVisibleItemIndex - t)?.let { Anchor(date = it.date) }
+    }
+    fun anchorAt(focal: Offset): Anchor? {
+        val l = layout ?: return null
+        val hit = grid.layoutInfo.visibleItemsInfo.firstOrNull {
+            focal.x >= it.offset.x && focal.x <= it.offset.x + it.size.width && focal.y >= it.offset.y && focal.y <= it.offset.y + it.size.height
+        } ?: return firstVisibleAnchor()
+        return when (val cell = l.cells.getOrNull(hit.index - topItems(l))) {
+            is TileCell -> Anchor(cell.item.id, cell.date, focal.y)
+            is LeadCell -> Anchor(cell.items.first().id, cell.date, focal.y)
+            null -> null
+            else -> Anchor(null, cell.date, focal.y)
+        }
+    }
+    fun switchTo(z: Zoom, at: Anchor? = null) {
+        if (z == zoom && at == null) return
+        anchor = at ?: firstVisibleAnchor()
+        zoom = z
+    }
+    LaunchedEffect(layout) {
+        val l = layout ?: return@LaunchedEffect
+        if (l.zoom != zoom) return@LaunchedEffect
+        val a = anchor
+        anchor = null
+        if (a != null) {
+            val t = topItems(l)
+            var idx = if (a.itemId != null) l.cells.indexOfFirst { c ->
+                (c is TileCell && c.item.id == a.itemId) || (c is LeadCell && c.items.any { it.id == a.itemId })
+            } else -1
+            val dateOrdered = l.zoom != Zoom.ALL || (l.sort == SortBy.DATE_TAKEN && l.natural)
+            if (idx < 0 && a.date != null && dateOrdered) {
+                idx = l.cells.indexOfFirst { it.date <= a.date }.takeIf { it >= 0 } ?: (l.cells.size - 1)
+            }
+            if (idx >= 0) {
+                grid.scrollToItem(idx + t)
+                if (a.y != null) grid.scrollBy(-(a.y - padTopPx).coerceAtLeast(0f))
+            }
+        }
+        pinch.settlePending()
+    }
+
+    // Other screens (Collections, Search) send the user back here with a view and maybe a year.
+    val entry = currentEntry()
+    LaunchedEffect(entry) {
+        val h = entry?.savedStateHandle ?: return@LaunchedEffect
+        h.getStateFlow<String?>(LibraryKeys.ZOOM, null).collectLatest { z ->
+            if (z != null) {
+                val year = h.get<Int>(LibraryKeys.JUMP_YEAR) ?: -1
+                h[LibraryKeys.ZOOM] = null
+                h[LibraryKeys.JUMP_YEAR] = -1
+                switchTo(Zoom.from(z), if (year > 0) Anchor(date = endOfYear(year, zone)) else null)
+            }
+        }
+    }
+
+    val counts = remember(media) {
+        val l = media.orEmpty()
+        val v = l.count { it.isVideo }
+        libraryCounts(l.size - v, v)
+    }
+    val allSource = MediaSource.All
+    val all = remember { allSource.encode() }
+    val open: (MediaItem) -> Unit = { nav.navigate(ViewerRoute(all, it.id)) }
+    val select: () -> Unit = { nav.navigate(SelectRoute(all)) }
+    // The bar follows a pinch in progress.
+    val shownZoom = if (pinch.active) Zoom.entries[pinchStep(zoom.ordinal, pinch.raw, Zoom.entries.size)] else zoom
+
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .previewBlur(preview)
+                .onSizeChanged { boxSize = it }
+                .pinchGestures(
+                    onStart = { focal -> pinch.begin(focal, boxSize); pinchAnchor[0] = anchorAt(focal) },
+                    onScale = { s -> pinch.update(s, pinchVisualScale(zoom.ordinal, Zoom.entries.size, s)) },
+                    onEnd = { s ->
+                        val target = Zoom.entries[pinchStep(zoom.ordinal, s, Zoom.entries.size)]
+                        val visual = pinch.scale
+                        pinch.end()
+                        if (target != zoom) {
+                            pinch.pendingStart = settleStartScale(visual, zoom.columns, target.columns)
+                            switchTo(target, pinchAnchor[0] ?: firstVisibleAnchor())
+                        } else {
+                            pinch.settle()
+                        }
+                    },
+                ),
+        ) {
+            val l = layout
+            val cols = l?.zoom?.columns ?: zoom.columns
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(cols),
+                state = grid,
+                modifier = Modifier.fillMaxSize().pinchScale(pinch),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = statusTop + 12.dp, bottom = navBottom + 124.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(if (l?.zoom == Zoom.YEARS) 10.dp else 2.dp),
+            ) {
+                item(key = "title", span = { GridItemSpan(maxLineSpan) }, contentType = "title") {
+                    LibraryTitle(
+                        counts = if (media == null) "" else counts,
+                        onHidden = { nav.navigate(HiddenRoute) },
+                        onSelect = select,
+                        onSettings = { nav.navigate(SettingsRoute) },
+                    )
+                }
+                if (l?.zoom == Zoom.ALL) {
+                    item(key = "sortbar", span = { GridItemSpan(maxLineSpan) }, contentType = "sortbar") {
+                        SortBar(sort, natural, onSort = { if (it != sort) { sort = it; natural = true } }, onFlip = { natural = !natural })
+                    }
+                }
+                if (l != null) {
+                    items(
+                        l.cells,
+                        key = { it.key },
+                        contentType = { it.type },
+                        span = { if (it is TileCell) GridItemSpan(1) else GridItemSpan(maxLineSpan) },
+                    ) { cell ->
+                        when (cell) {
+                            is TileCell -> {
+                                val px = if (l.zoom == Zoom.ALL) 256 else if (l.zoom == Zoom.MONTHS) 512 else 384
+                                PhotoTile(
+                                    cell.item, cell.corners.shape(), sizePx = px,
+                                    onClick = { open(cell.item) }, onLongPress = preview.longPress(cell.item, allSource, px),
+                                )
+                            }
+                            is DayHeaderCell -> DayHeader(cell)
+                            is MonthHeaderCell -> MonthHeader(cell, onSeeAll = { switchTo(Zoom.DAYS, Anchor(date = cell.date)) })
+                            is LeadCell -> LeadBlock(cell, open) { item, px -> preview.longPress(item, allSource, px) }
+                            is YearCell -> YearCard(
+                                cell,
+                                onClick = { switchTo(Zoom.MONTHS, Anchor(date = cell.date)) },
+                                onLongPress = preview.longPress(cell.cover, allSource, 1024),
+                            )
+                        }
+                    }
+                }
+                if (media?.isEmpty() == true) {
+                    item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+                        Text(
+                            "Photos you take or save will show up here.",
+                            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 32.dp),
+                        )
+                    }
+                }
+            }
+            if (media == null || (l == null && media?.isNotEmpty() == true)) {
+                CircularProgressIndicator(Modifier.align(Alignment.Center))
+            }
+
+            StatusBarScrim(Modifier.align(Alignment.TopCenter))
+            if (l != null && l.cells.size > 60 && !pinch.active) {
+                FastScroller(
+                    state = grid,
+                    topInset = statusTop + 96.dp,
+                    bottomInset = navBottom + 128.dp,
+                    label = { index -> l.cells.getOrNull(index - top)?.let { scrollLabel(it, l, zone) } },
+                    modifier = Modifier.align(Alignment.TopEnd),
+                )
+            }
+            BottomScrim(Modifier.align(Alignment.BottomCenter), height = 150 + navBottom.value.roundToInt())
+            LibraryBar(
+                selection = BarSelection.Library(shownZoom),
+                onCollections = { nav.navigate(CollectionsRoute) { launchSingleTop = true } },
+                // Tapping the current view again scrolls to the top.
+                onZoom = { z -> if (z == zoom) scope.launch { grid.animateScrollToItem(0) } else switchTo(z) },
+                onSearch = { nav.navigate(SearchRoute) { launchSingleTop = true } },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+        PhotoPreviewOverlay(preview, nav)
+    }
+}
+
+private fun scrollLabel(cell: LibCell, l: LibraryLayout, zone: ZoneId): String = when {
+    l.zoom == Zoom.ALL && l.sort == SortBy.NAME && cell is TileCell ->
+        cell.item.displayName.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "#"
+    l.zoom == Zoom.ALL && l.sort == SortBy.SIZE && cell is TileCell -> formatBytes(cell.item.sizeBytes)
+    l.zoom == Zoom.YEARS -> localDate(cell.date, zone).year.toString()
+    else -> shortMonth(localDate(cell.date, zone))
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LibraryTitle(counts: String, onHidden: () -> Unit, onSelect: () -> Unit, onSettings: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 28.dp, bottom = 16.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                "Library",
+                style = MaterialTheme.typography.headlineLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                // Secret entry: long-press opens Hidden even when Collections doesn't show it.
+                modifier = Modifier.combinedClickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onLongClick = onHidden,
+                    onClick = {},
+                ),
+            )
+            Text(counts, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            PillButton("Select", onSelect)
+            RoundIconButton(Icons.Rounded.Settings, "Settings", onSettings)
+        }
+    }
+}
+
+@Composable
+private fun SortBar(sort: SortBy, natural: Boolean, onSort: (SortBy) -> Unit, onFlip: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            SortBy.entries.forEach { s ->
+                val on = s == sort
+                PillButton(
+                    sortLabel(s), { onSort(s) },
+                    container = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    content = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        val angle by animateFloatAsState(if (natural) 0f else 180f, tween(200), label = "sortDir")
+        Surface(onClick = onFlip, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface, modifier = Modifier.height(44.dp)) {
+            Row(Modifier.padding(start = 10.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(Icons.Rounded.ArrowDownward, "Reverse order", Modifier.size(18.dp).rotate(angle))
+                Text(directionLabel(sort, natural), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DayHeader(cell: DayHeaderCell) {
+    val locations by appContainer().locations.locations.collectAsState()
+    val point = remember(cell.items, locations) { dominantPoint(cell.items.mapNotNull { locations[it.id] }) }
+    val place = rememberPlaceName(point)
+    Row(
+        Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 18.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(cell.title, style = MaterialTheme.typography.titleLarge, maxLines = 1)
+        if (place != null) Caption(place, Modifier.padding(bottom = 2.dp))
+    }
+}
+
+@Composable
+private fun MonthHeader(cell: MonthHeaderCell, onSeeAll: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 8.dp, top = 18.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(cell.title, style = MaterialTheme.typography.headlineSmall)
+            Caption(plural(cell.total, "item"))
+        }
+        if (cell.total > cell.shown) PillButton("See all", onSeeAll)
+    }
+}
+
+@Composable
+private fun LeadBlock(cell: LeadCell, open: (MediaItem) -> Unit, longPress: (MediaItem, Int) -> ((Rect) -> Unit)) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val gap = 2.dp
+        val unit = (maxWidth - gap * 2) / 3
+        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+            val big = cell.items[0]
+            PhotoTile(
+                big, Corners(true, false, false, cell.roundBottom).shape(), Modifier.size(unit * 2 + gap), sizePx = 768,
+                onClick = { open(big) }, onLongPress = longPress(big, 768),
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                val a = cell.items[1]
+                val b = cell.items[2]
+                PhotoTile(a, Corners(false, true, false, false).shape(), Modifier.size(unit), onClick = { open(a) }, onLongPress = longPress(a, 384))
+                PhotoTile(b, Corners(false, false, cell.roundBottom, false).shape(), Modifier.size(unit), onClick = { open(b) }, onLongPress = longPress(b, 384))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun YearCard(cell: YearCell, onClick: () -> Unit, onLongPress: (Rect) -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    val bounds = remember { TileBounds() }
+    Box(
+        Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(24.dp)).trackBounds(bounds)
+            .combinedClickable(
+                onClickLabel = "Show ${cell.year}", onLongClickLabel = "Preview",
+                onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onLongPress(bounds.rect()) },
+                onClick = onClick,
+            ),
+    ) {
+        MediaThumb(cell.cover, Modifier.fillMaxSize(), shape = RoundedCornerShape(24.dp), showBadges = false, sizePx = 1024)
+        // Legibility scrim over photo content (photo-relative, so fixed black is intended).
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.6f))))
+        Column(Modifier.align(Alignment.BottomStart).padding(20.dp)) {
+            Text(cell.year.toString(), style = MaterialTheme.typography.displaySmall, color = Color.White)
+            Text(plural(cell.count, "item"), style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.85f))
+        }
+    }
+}
+
+/**
+ * Right-edge fast scroller: a slim handle that appears while scrolling; drag it to jump, with a
+ * bubble saying where you are ("Nov 2026").
+ */
+@Composable
+private fun FastScroller(
+    state: LazyGridState,
+    topInset: androidx.compose.ui.unit.Dp,
+    bottomInset: androidx.compose.ui.unit.Dp,
+    label: (Int) -> String?,
+    modifier: Modifier = Modifier,
+) {
+    var dragging by remember { mutableStateOf(false) }
+    var visible by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableStateOf(0f) }
+    var target by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(state) {
+        snapshotFlow { state.isScrollInProgress }.collectLatest { s ->
+            if (s) visible = true else { delay(1_200); visible = false }
+        }
+    }
+    LaunchedEffect(target) { if (target >= 0) state.scrollToItem(target) }
+    val shown = visible || dragging
+    val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(180), label = "scroller")
+    if (alpha == 0f) return
+
+    BoxWithConstraints(modifier.fillMaxHeight().padding(top = topInset, bottom = bottomInset).width(140.dp).alpha(alpha)) {
+        val density = LocalDensity.current
+        val handleH = 48.dp
+        val trackPx = with(density) { (maxHeight - handleH).toPx() }.coerceAtLeast(1f)
+        val info = state.layoutInfo
+        val total = info.totalItemsCount
+        val visibleCount = info.visibleItemsInfo.size
+        val scrollFraction = if (total <= visibleCount) 0f else state.firstVisibleItemIndex.toFloat() / (total - visibleCount).coerceAtLeast(1)
+        val fraction = (if (dragging) dragFraction else scrollFraction).coerceIn(0f, 1f)
+        val y = (fraction * trackPx).roundToInt()
+
+        Box(
+            Modifier.align(Alignment.TopEnd).fillMaxHeight().width(36.dp)
+                .pointerInput(total) {
+                    detectVerticalDragGestures(
+                        onDragStart = { o ->
+                            dragging = true
+                            dragFraction = ((o.y - handleH.toPx() / 2) / trackPx).coerceIn(0f, 1f)
+                            target = (dragFraction * (total - 1).coerceAtLeast(0)).roundToInt()
+                        },
+                        onDragEnd = { dragging = false },
+                        onDragCancel = { dragging = false },
+                        onVerticalDrag = { change, _ ->
+                            change.consume()
+                            dragFraction = ((change.position.y - handleH.toPx() / 2) / trackPx).coerceIn(0f, 1f)
+                            target = (dragFraction * (total - 1).coerceAtLeast(0)).roundToInt()
+                        },
+                    )
+                },
+        ) {
+            Box(
+                Modifier.offset { IntOffset(0, y) }.align(Alignment.TopEnd).padding(end = 6.dp)
+                    .size(width = 5.dp, height = handleH)
+                    .background(MaterialTheme.colorScheme.primary, CircleShape),
+            )
+        }
+        if (dragging) {
+            val text = label(target.coerceAtLeast(state.firstVisibleItemIndex))
+            if (text != null) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.align(Alignment.TopEnd).offset { IntOffset(-with(density) { 22.dp.roundToPx() }, y) },
+                ) {
+                    Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                }
+            }
+        }
+    }
+}

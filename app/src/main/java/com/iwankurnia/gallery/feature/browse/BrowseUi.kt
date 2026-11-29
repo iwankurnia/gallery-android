@@ -1,0 +1,314 @@
+package com.iwankurnia.gallery.feature.browse
+
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavController
+import com.iwankurnia.gallery.appContainer
+import com.iwankurnia.gallery.core.data.LatLon
+import com.iwankurnia.gallery.core.model.MediaItem
+import com.iwankurnia.gallery.core.model.MediaSource
+import com.iwankurnia.gallery.core.ui.MediaThumb
+import com.iwankurnia.gallery.feature.browse.index.PlaceLookup
+import com.iwankurnia.gallery.nav.LibraryRoute
+import androidx.compose.runtime.produceState
+
+/** Live list for a source (null while loading). */
+@Composable
+internal fun rememberSourceItems(source: MediaSource): List<MediaItem>? {
+    val resolver = appContainer().resolver
+    val flow = remember(source) { resolver.observe(source) }
+    val items by flow.collectAsState(initial = null)
+    return items
+}
+
+/** Rounded block corners for grid tiles: outer corners big, inner ones nearly square. */
+internal fun Corners.shape(outer: Dp = 20.dp, inner: Dp = 2.dp): Shape = RoundedCornerShape(
+    topStart = if (topStart) outer else inner,
+    topEnd = if (topEnd) outer else inner,
+    bottomEnd = if (bottomEnd) outer else inner,
+    bottomStart = if (bottomStart) outer else inner,
+)
+
+/** A tappable photo tile: tap opens it, long-press shows the preview (with a haptic tick). */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun PhotoTile(
+    item: MediaItem,
+    shape: Shape,
+    modifier: Modifier = Modifier,
+    sizePx: Int = 384,
+    onClick: () -> Unit,
+    onLongPress: ((Rect) -> Unit)? = null,
+) {
+    val haptic = LocalHapticFeedback.current
+    val bounds = remember { TileBounds() }
+    MediaThumb(
+        item = item,
+        shape = shape,
+        sizePx = sizePx,
+        modifier = modifier
+            .aspectRatio(1f)
+            .trackBounds(bounds)
+            .combinedClickable(
+                onClickLabel = "Open",
+                onLongClickLabel = if (onLongPress != null) "Preview" else null,
+                onLongClick = onLongPress?.let { f -> { haptic.performHapticFeedback(HapticFeedbackType.LongPress); f(bounds.rect()) } },
+                onClick = onClick,
+            ),
+    )
+}
+
+/** Long-press handler that previews [item] from [source]. */
+internal fun PreviewState.longPress(item: MediaItem, source: MediaSource, sizePx: Int = 384): (Rect) -> Unit =
+    { r -> show(item, source, r, sizePx) }
+
+/** Full pill button, 44 dp, tonal by default; [primary] uses the accent. */
+@Composable
+internal fun PillButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    primary: Boolean = false,
+    height: Dp = 44.dp,
+    container: Color = if (primary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+    content: Color = if (primary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+) {
+    Surface(onClick = onClick, shape = CircleShape, color = container, contentColor = content, modifier = modifier.height(height)) {
+        Row(
+            Modifier.padding(start = if (icon != null) 12.dp else 16.dp, end = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        ) {
+            if (icon != null) Icon(icon, null, Modifier.size(18.dp))
+            Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+    }
+}
+
+/** Big round button (FAB-like), [size] dp. */
+@Composable
+internal fun RoundButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 56.dp,
+    container: Color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+    content: Color = MaterialTheme.colorScheme.onSurface,
+    elevation: Dp = 8.dp,
+) {
+    Surface(
+        onClick = onClick, shape = CircleShape, color = container, contentColor = content,
+        shadowElevation = elevation, modifier = modifier.size(size).semantics { this.contentDescription = contentDescription },
+    ) {
+        Box(contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(if (size >= 56.dp) 26.dp else 22.dp)) }
+    }
+}
+
+/** Section heading with an optional accent link on the right ("See all 6", "Open map"). */
+@Composable
+internal fun SectionHeader(title: String, modifier: Modifier = Modifier, action: String? = null, onAction: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null) {
+    Row(modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (action != null && onAction != null) {
+            Surface(onClick = onAction, shape = CircleShape, color = Color.Transparent, contentColor = MaterialTheme.colorScheme.primary) {
+                Text(action, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
+            }
+        }
+        trailing?.invoke()
+    }
+}
+
+/** Solid strip behind the status bar so scrolled content never sits under the clock. */
+@Composable
+internal fun StatusBarScrim(modifier: Modifier = Modifier) {
+    Box(
+        modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars)
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)),
+    )
+}
+
+/** Where the bottom bar of Library and Collections is: which part is highlighted. */
+internal sealed interface BarSelection {
+    data class Library(val zoom: Zoom) : BarSelection
+    data object Collections : BarSelection
+}
+
+/**
+ * The bottom bar shared by Library and Collections: a round Collections button, the Years /
+ * Months / Days / All pill, and the round accent Search button. Floats above the navigation bar.
+ */
+@Composable
+internal fun LibraryBar(
+    selection: BarSelection,
+    onCollections: () -> Unit,
+    onZoom: (Zoom) -> Unit,
+    onSearch: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier.fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 16.dp), contentAlignment = Alignment.Center) {
+        val compact = maxWidth < 372.dp
+        val small = if (compact) 48.dp else 56.dp
+        val big = if (compact) 52.dp else 60.dp
+        val segPad = if (compact) 8.dp else 11.dp
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            val collectionsOn = selection is BarSelection.Collections
+            RoundButton(
+                Icons.Rounded.GridView, "Collections", onCollections, size = small,
+                container = if (collectionsOn) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+                content = if (collectionsOn) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+            )
+            Surface(
+                shape = CircleShape, shadowElevation = 8.dp,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ) {
+                Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Zoom.entries.forEach { z ->
+                        val on = selection is BarSelection.Library && selection.zoom == z
+                        Surface(
+                            onClick = { onZoom(z) },
+                            shape = CircleShape,
+                            color = if (on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                            contentColor = if (on) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.height(44.dp).semantics { selected = on },
+                        ) {
+                            Box(Modifier.padding(horizontal = segPad), contentAlignment = Alignment.Center) {
+                                Text(z.label, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+            RoundButton(
+                Icons.Rounded.Search, "Search photos", onSearch, size = big,
+                container = MaterialTheme.colorScheme.primary, content = MaterialTheme.colorScheme.onPrimary,
+            )
+        }
+    }
+}
+
+/** Keys the Library reads from its back-stack entry when another screen sends the user back to it. */
+internal object LibraryKeys {
+    const val ZOOM = "browse.zoom"
+    const val JUMP_YEAR = "browse.jumpYear"
+}
+
+/**
+ * Returns to the Library (it is always at the bottom of the stack) showing [zoom], optionally
+ * scrolled to [year]. Falls back to a fresh Library if it is not on the stack.
+ */
+internal fun NavController.goToLibrary(zoom: Zoom, year: Int? = null) {
+    val entry = runCatching { getBackStackEntry<LibraryRoute>() }.getOrNull()
+    if (entry != null) {
+        entry.savedStateHandle[LibraryKeys.ZOOM] = zoom.name
+        entry.savedStateHandle[LibraryKeys.JUMP_YEAR] = year ?: -1
+        popBackStack<LibraryRoute>(inclusive = false)
+    } else {
+        navigate(LibraryRoute(zoom.name)) { launchSingleTop = true }
+    }
+}
+
+/** This screen's own back-stack entry (NavHost provides it as the lifecycle owner). */
+@Composable
+internal fun currentEntry(): NavBackStackEntry? = LocalLifecycleOwner.current as? NavBackStackEntry
+
+/** A place name for [p]: the cached one at once, else looked up in the background (null when unknown). */
+@Composable
+internal fun rememberPlaceName(p: LatLon?): String? {
+    val context = LocalContext.current
+    val lookup = remember { PlaceLookup.get(context) }
+    val online = appContainer().settings.settings.collectAsState().value.online
+    val state = produceState(initialValue = p?.let { lookup.cached(it) }, p, online) {
+        value = p?.let { lookup.cached(it) }
+        if (p != null && value == null && online) value = lookup.name(p)
+    }
+    return state.value
+}
+
+/** Shares [items] with the system share sheet. */
+internal fun shareItems(context: Context, items: List<MediaItem>) {
+    if (items.isEmpty()) return
+    val uris = ArrayList(items.map { it.uri })
+    val videos = items.count { it.isVideo }
+    val mime = shareMimeType(items.size - videos, videos)
+    val send = if (uris.size == 1) {
+        Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
+    } else {
+        Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+    }.apply {
+        type = mime
+        clipData = ClipData.newRawUri(null, uris[0]).also { c -> uris.drop(1).forEach { c.addItem(ClipData.Item(it)) } }
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
+/** Biggest share the app sends in one go (Android's binder limit breaks a few hundred URIs). */
+const val MAX_SHARE = 200
+
+/** The share MIME type: images, videos, or any type for a mix. */
+fun shareMimeType(photos: Int, videos: Int): String = when {
+    videos > 0 && photos == 0 -> "video/*"
+    photos > 0 && videos == 0 -> "image/*"
+    else -> "*/*"
+}
+
+/** Whether "Share all" can send [count] items in one go. */
+fun canShareAll(count: Int, max: Int = MAX_SHARE): Boolean = count in 1..max
+
+/** Small accent-free caption used under tiles. */
+@Composable
+internal fun Caption(text: String, modifier: Modifier = Modifier) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
