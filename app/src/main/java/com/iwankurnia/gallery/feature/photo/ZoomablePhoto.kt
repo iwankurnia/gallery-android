@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import coil3.request.crossfade
 import coil3.size.Precision
 import com.iwankurnia.gallery.core.model.MediaItem
 import kotlinx.coroutines.CoroutineScope
@@ -45,6 +46,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.min
 import kotlin.math.roundToInt
+
+/** Zoom beyond which the viewer loads the sharper, bigger decode of a photo. */
+private const val HI_RES_AT = 1.3f
 
 /** Scale and pan of one photo. The offset is measured from the centre, as graphicsLayer applies it. */
 @Stable
@@ -145,22 +149,34 @@ internal fun ZoomablePhoto(
     LaunchedEffect(isCurrent) { if (!isCurrent) state.reset() }
     LaunchedEffect(isCurrent, zoomed) { if (isCurrent) onZoomChanged(zoomed) }
 
-    // Decode at up to twice the screen size (capped): sharp when zoomed, safe for 50 MP photos.
+    // Swiping decodes each photo at screen size only: a quarter of the pixels of the old 2x decode,
+    // so pages turn without waiting and memory stays calm. Zooming in past HI_RES_AT swaps in a
+    // decode at up to twice the screen size (capped), over the screen-size one, so it sharpens in place.
     val context = LocalContext.current
     val config = LocalConfiguration.current
     val density = LocalDensity.current
-    val screenW = with(density) { config.screenWidthDp * density.density }.roundToInt()
-    val screenH = with(density) { config.screenHeightDp * density.density }.roundToInt()
-    val maxW = min(screenW * 2, 4096).coerceAtLeast(512)
-    val maxH = min(screenH * 2, 4096).coerceAtLeast(512)
-    val request = remember(item.id, item.dateTaken, maxW, maxH) {
-        ImageRequest.Builder(context)
-            .data(item.uri)
-            .size(maxW, maxH)
-            .precision(Precision.INEXACT)
-            .memoryCacheKey("full-${item.id}-${item.dateTaken}-$maxW")
-            .placeholderMemoryCacheKey("thumb-${item.id}-384-${item.dateTaken}")
-            .build()
+    val screenW = with(density) { config.screenWidthDp * density.density }.roundToInt().coerceAtLeast(512)
+    val screenH = with(density) { config.screenHeightDp * density.density }.roundToInt().coerceAtLeast(512)
+    val hiRes by remember(state) { derivedStateOf { state.scale > HI_RES_AT } }
+    // Once sharp, stay sharp for this photo (zooming out and in again shouldn't blur it).
+    var wantHiRes by remember(item.id) { mutableStateOf(false) }
+    if (hiRes) wantHiRes = true
+    val screenKey = "screen-${item.id}-${item.dateTaken}-$screenW"
+    val request = remember(item.id, item.dateTaken, screenW, screenH, wantHiRes) {
+        val b = ImageRequest.Builder(context).data(item.uri).precision(Precision.INEXACT)
+        if (wantHiRes) {
+            val maxW = min(screenW * 2, 4096)
+            val maxH = min(screenH * 2, 4096)
+            b.size(maxW, maxH)
+                .memoryCacheKey("full-${item.id}-${item.dateTaken}-$maxW")
+                .placeholderMemoryCacheKey(screenKey)
+                .crossfade(false)
+        } else {
+            b.size(screenW, screenH)
+                .memoryCacheKey(screenKey)
+                .placeholderMemoryCacheKey("thumb-${item.id}-384-${item.dateTaken}")
+        }
+        b.build()
     }
 
     AsyncImage(

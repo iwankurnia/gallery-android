@@ -58,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.iwankurnia.gallery.core.ui.PILL_HEIGHT
 import com.iwankurnia.gallery.core.ui.Cookie9
 import kotlinx.coroutines.delay
 
@@ -82,7 +83,7 @@ internal fun rememberSelectionHaptics(): SelectionHaptics {
     return remember(h) { SelectionHaptics(h) }
 }
 
-/** A 44 dp text pill for the top row (Cancel, Select all, Lock now). */
+/** A [PILL_HEIGHT] text pill for the top row (Cancel, Select all, Lock now). */
 @Composable
 internal fun PillButton(
     text: String,
@@ -92,7 +93,7 @@ internal fun PillButton(
     container: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     content: Color = MaterialTheme.colorScheme.onSurface,
 ) {
-    Surface(onClick = onClick, shape = CircleShape, color = container, contentColor = content, modifier = modifier.height(44.dp)) {
+    Surface(onClick = onClick, shape = CircleShape, color = container, contentColor = content, modifier = modifier.height(PILL_HEIGHT)) {
         Row(
             Modifier.padding(start = if (icon != null) 12.dp else 16.dp, end = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -251,14 +252,17 @@ internal fun MessagePill(message: String?, onGone: () -> Unit, modifier: Modifie
     }
 }
 
-/** Insets of the whole screen, for grids that scroll under the fixed top row and bottom pill. */
+/**
+ * Insets of the whole screen, for grids that scroll under the fixed top row and bottom pill. The
+ * photos run edge to edge (his pick, 2026-11-30), so headers and text inside add GRID_SIDE themselves.
+ */
 @Composable
 internal fun gridPadding(top: Dp, bottom: Dp): androidx.compose.foundation.layout.PaddingValues {
     val safe = WindowInsets.safeDrawing.asPaddingValues()
     val dir = LocalLayoutDirection.current
     return androidx.compose.foundation.layout.PaddingValues(
-        start = safe.calculateStartPadding(dir) + 12.dp,
-        end = safe.calculateEndPadding(dir) + 12.dp,
+        start = safe.calculateStartPadding(dir),
+        end = safe.calculateEndPadding(dir),
         top = safe.calculateTopPadding() + top,
         bottom = safe.calculateBottomPadding() + bottom,
     )

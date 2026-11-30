@@ -55,6 +55,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.iwankurnia.gallery.core.ui.GRID_SIDE
 import com.iwankurnia.gallery.core.ui.TitleBlock
 import com.iwankurnia.gallery.core.ui.TitleSpace
 import com.iwankurnia.gallery.core.ui.parallaxTitle
@@ -618,9 +619,9 @@ private fun UnlockedVault(
             header = {
                 item(key = "header", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
                     if (selecting) {
-                        SelectHeader(count, "Select", "Tap, or drag across to select many", Modifier.parallaxTitle(grid, 0).padding(bottom = 10.dp))
+                        SelectHeader(count, "Select", "Tap, or drag across to select many", Modifier.parallaxTitle(grid, 0).padding(start = GRID_SIDE, end = GRID_SIDE, bottom = 10.dp))
                     } else {
-                        TitleBlock(Modifier.parallaxTitle(grid, 0).padding(horizontal = 8.dp), after = TitleSpace.CONTENT_GAP - 2.dp) { // grid spacing 2
+                        TitleBlock(Modifier.parallaxTitle(grid, 0).padding(horizontal = GRID_SIDE + 8.dp), after = TitleSpace.CONTENT_GAP - 2.dp) { // grid spacing 2
                             Text("Hidden", style = MaterialTheme.typography.headlineLarge, color = scheme.onSurface)
                             Text("${SelectionLogic.items(entries.size)} · locks when you leave Gallery", style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant)
                         }
@@ -628,7 +629,7 @@ private fun UnlockedVault(
                 }
                 if (banner != null && !selecting) {
                     item(key = "banner", span = { GridItemSpan(maxLineSpan) }, contentType = "banner") {
-                        Box(Modifier.padding(bottom = 14.dp)) { banner() }
+                        Box(Modifier.padding(start = GRID_SIDE, end = GRID_SIDE, bottom = 14.dp)) { banner() }
                     }
                 }
             },
@@ -644,7 +645,7 @@ private fun UnlockedVault(
                 }
                 if (!selecting) {
                     item(key = "info", span = { GridItemSpan(maxLineSpan) }, contentType = "info") {
-                        Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(Modifier.padding(start = GRID_SIDE, end = GRID_SIDE, top = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             InfoRow(Icons.Outlined.Shield, "Encrypted by the Files app with a key kept in this phone's secure hardware. Gallery and Files share this vault and its PIN.", RoundedCornerShape(20.dp, 20.dp, 6.dp, 6.dp))
                             InfoRow(Icons.Outlined.WarningAmber, "Uninstalling Files or clearing its data deletes these. Unhide anything you want to keep first.", RoundedCornerShape(6.dp, 6.dp, 20.dp, 20.dp))
                         }

@@ -110,7 +110,8 @@ private fun slideRequest(context: android.content.Context, item: MediaItem, w: I
         .scale(if (crop) Scale.FILL else Scale.FIT)
         .precision(Precision.INEXACT)
         .memoryCacheKey("slide-${item.id}-${item.dateTaken}-$w-$crop")
-        .placeholderMemoryCacheKey("full-${item.id}-${item.dateTaken}-${(w * 2).coerceAtMost(4096)}")
+        // The viewer's screen-size decode of the same photo, when it has one.
+        .placeholderMemoryCacheKey("screen-${item.id}-${item.dateTaken}-${w.coerceAtLeast(512)}")
         .build()
 
 @Composable

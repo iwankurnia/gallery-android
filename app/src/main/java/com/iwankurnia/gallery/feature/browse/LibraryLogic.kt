@@ -17,12 +17,11 @@ import kotlin.math.roundToInt
  * unit-testable on the JVM without Android classes.
  */
 
-/** The four Library views, densest last. */
+/** The three Library views, densest last. All is the one the app opens on (his pick: no Days view, 2026-11-30). */
 enum class Zoom(val label: String, val columns: Int, val columnLevels: List<Int>) {
     // Pinching changes the column count inside a view (biggest tiles first); the bar switches views.
     YEARS("Years", 1, listOf(1, 2)),
     MONTHS("Months", 2, listOf(1, 2, 3)),
-    DAYS("Days", 3, listOf(2, 3, 4, 5)),
     ALL("All", 5, listOf(2, 3, 4, 5, 7, 9));
 
     /** Pinch out (spread): bigger tiles. Pinch in: more tiles. Stops at the ends. */
@@ -30,7 +29,25 @@ enum class Zoom(val label: String, val columns: Int, val columnLevels: List<Int>
     fun smaller(): Zoom = entries[(ordinal + 1).coerceAtMost(entries.size - 1)]
 
     companion object {
-        fun from(text: String?): Zoom = entries.firstOrNull { it.name.equals(text, ignoreCase = true) || it.label.equals(text, ignoreCase = true) } ?: DAYS
+        /** Unknown names, and "Days" from before 1.1.9, open All. */
+        fun from(text: String?): Zoom = entries.firstOrNull { it.name.equals(text, ignoreCase = true) || it.label.equals(text, ignoreCase = true) } ?: ALL
+    }
+}
+
+private val dayMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.UK)
+
+/**
+ * The dates a stretch of photos covers, for All's floating pill: "26 May 2026", "3–26 May 2026",
+ * "26 Apr – 26 May 2026", "28 Dec 2025 – 3 Jan 2026". Either end may be the older one.
+ */
+fun dateRange(aMs: Long, bMs: Long, zone: ZoneId): String {
+    val a = localDate(minOf(aMs, bMs), zone)
+    val b = localDate(maxOf(aMs, bMs), zone)
+    return when {
+        a == b -> a.format(fullDate)
+        a.year != b.year -> "${a.format(fullDate)} – ${b.format(fullDate)}"
+        a.month != b.month -> "${a.format(dayMonth)} – ${b.format(fullDate)}"
+        else -> "${a.dayOfMonth}–${b.format(fullDate)}"
     }
 }
 

@@ -121,9 +121,9 @@ internal fun ViewerTopBar(
 internal fun TitlePill(title: String, subtitle: String?, colours: ViewerColours, modifier: Modifier = Modifier) {
     Column(
         modifier
-            .heightIn(min = 48.dp)
+            .heightIn(min = 56.dp)
             .background(colours.circle, RoundedCornerShape(percent = 50))
-            .padding(horizontal = 18.dp, vertical = 6.dp),
+            .padding(horizontal = 22.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.Center,
     ) {
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = colours.content, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -223,7 +223,7 @@ internal fun ViewerBottomBar(
                     CircleButton(
                         Icons.Rounded.Tune, "Edit", onEdit, colours.accent, colours.onAccent,
                         modifier = Modifier.align(Alignment.CenterEnd).shadow(10.dp, CircleShape, clip = false),
-                        size = 60.dp, iconSize = 24.dp,
+                        size = 64.dp, iconSize = 24.dp,
                     )
                 }
             }

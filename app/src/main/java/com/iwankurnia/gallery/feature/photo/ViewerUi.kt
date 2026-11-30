@@ -42,6 +42,7 @@ import com.iwankurnia.gallery.appContainer
 import com.iwankurnia.gallery.core.data.ExifReader
 import com.iwankurnia.gallery.core.data.LatLon
 import com.iwankurnia.gallery.core.model.MediaItem
+import com.iwankurnia.gallery.core.ui.PILL_HEIGHT
 import com.iwankurnia.gallery.core.ui.LocalIsDark
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -240,7 +241,7 @@ internal fun CircleButton(
     container: Color,
     content: Color,
     modifier: Modifier = Modifier,
-    size: Dp = 48.dp,
+    size: Dp = PILL_HEIGHT,
     iconSize: Dp = 22.dp,
     enabled: Boolean = true,
 ) {

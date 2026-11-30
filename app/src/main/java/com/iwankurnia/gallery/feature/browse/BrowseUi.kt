@@ -59,6 +59,7 @@ import com.iwankurnia.gallery.appContainer
 import com.iwankurnia.gallery.core.data.LatLon
 import com.iwankurnia.gallery.core.model.MediaItem
 import com.iwankurnia.gallery.core.model.MediaSource
+import com.iwankurnia.gallery.core.ui.PILL_HEIGHT
 import com.iwankurnia.gallery.core.ui.MediaThumb
 import com.iwankurnia.gallery.feature.browse.index.PlaceLookup
 import com.iwankurnia.gallery.nav.LibraryRoute
@@ -128,7 +129,7 @@ internal fun PhotoTile(
 internal fun PreviewState.longPress(item: MediaItem, source: MediaSource, sizePx: Int = 384): (Rect) -> Unit =
     { r -> show(item, source, r, sizePx) }
 
-/** Full pill button, 44 dp, tonal by default; [primary] uses the accent. */
+/** Full pill button, [PILL_HEIGHT], tonal by default; [primary] uses the accent. */
 @Composable
 internal fun PillButton(
     text: String,
@@ -136,7 +137,7 @@ internal fun PillButton(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     primary: Boolean = false,
-    height: Dp = 44.dp,
+    height: Dp = PILL_HEIGHT,
     container: Color = if (primary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
     content: Color = if (primary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
 ) {
@@ -220,9 +221,10 @@ internal fun LibraryBar(
 ) {
     BoxWithConstraints(modifier.fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 16.dp), contentAlignment = Alignment.Center) {
         val compact = maxWidth < 372.dp
-        val small = if (compact) 48.dp else 56.dp
-        val big = if (compact) 52.dp else 60.dp
-        val segPad = if (compact) 8.dp else 11.dp
+        // The zoom pill is PILL_HEIGHT segments plus 6 dp padding (64 dp); Collections matches it.
+        val small = if (compact) 56.dp else 64.dp
+        val big = if (compact) 60.dp else 68.dp
+        val segPad = if (compact) 10.dp else 14.dp
         // The zoom pill sits in the exact centre; Collections and Search sit at the two edges.
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             val collectionsOn = selection is BarSelection.Collections
@@ -244,7 +246,7 @@ internal fun LibraryBar(
                             shape = CircleShape,
                             color = if (on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
                             contentColor = if (on) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.height(44.dp).semantics { selected = on },
+                            modifier = Modifier.height(PILL_HEIGHT).semantics { selected = on },
                         ) {
                             Box(Modifier.padding(horizontal = segPad), contentAlignment = Alignment.Center) {
                                 Text(z.label, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1)

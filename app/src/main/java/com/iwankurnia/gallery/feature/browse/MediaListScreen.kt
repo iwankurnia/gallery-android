@@ -32,7 +32,10 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.iwankurnia.gallery.core.ui.PILL_HEIGHT
+import com.iwankurnia.gallery.core.ui.GRID_SIDE
 import com.iwankurnia.gallery.core.ui.PageTitle
 import com.iwankurnia.gallery.core.ui.TitleBlock
 import com.iwankurnia.gallery.core.ui.TitleSpace
@@ -194,13 +197,14 @@ fun MediaListScreen(nav: NavController, source: MediaSource, title: String, subt
             columns = GridCells.Fixed(columns),
             state = grid,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = statusTop + 8.dp, bottom = navBottom + 124.dp),
+            // Photos edge to edge; the header and text inside keep GRID_SIDE.
+            contentPadding = PaddingValues(top = statusTop + 8.dp, bottom = navBottom + 124.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             // The buttons and the title drift and fade together as one block (no gap under the status bar).
             item(key = "head", span = { GridItemSpan(maxLineSpan) }) {
-                Column(Modifier.parallaxTitle(grid, 0)) {
+                Column(Modifier.parallaxTitle(grid, 0).padding(horizontal = GRID_SIDE)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         BackButton({ nav.popBackStack() })
                         Spacer(Modifier.weight(1f))
@@ -236,7 +240,7 @@ fun MediaListScreen(nav: NavController, source: MediaSource, title: String, subt
                 }
             }
             item(key = "actions", span = { GridItemSpan(maxLineSpan) }) {
-                Row(Modifier.padding(start = 4.dp, top = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.padding(start = GRID_SIDE + 4.dp, top = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val first = sorted?.firstOrNull()
                     PillButton("Slideshow", { if (first != null) nav.navigate(SlideshowRoute(encoded, first.id)) }, icon = Icons.Rounded.PlayArrow)
                     PillButton(if (newestFirst) "Newest first" else "Oldest first", { newestFirst = !newestFirst }, icon = Icons.AutoMirrored.Rounded.Sort)
@@ -246,18 +250,20 @@ fun MediaListScreen(nav: NavController, source: MediaSource, title: String, subt
             val px = when { columns >= 5 -> 256; columns <= 2 -> 512; else -> 384 }
             itemsIndexed(list, key = { _, m -> m.id }, contentType = { _, _ -> "tile" }) { i, m ->
                 PhotoTile(
-                    m, cornersFor(i, list.size, columns).shape(), sizePx = px,
+                    m, RectangleShape, sizePx = px,
                     onClick = { nav.navigate(ViewerRoute(encoded, m.id)) },
                     onLongPress = preview.longPress(m, source, px),
                 )
             }
             if (sorted != null && sorted.isEmpty()) {
                 item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
-                    EmptyList(
-                        text = if (album != null) "No photos in this album yet." else "Nothing here.",
-                        action = if (album != null) "Add photos" else null,
-                        onAction = { album?.let { nav.navigate(SelectRoute(MediaSource.All.encode(), mode = "pick", albumId = it.id)) } },
-                    )
+                    Box(Modifier.padding(horizontal = GRID_SIDE)) {
+                        EmptyList(
+                            text = if (album != null) "No photos in this album yet." else "Nothing here.",
+                            action = if (album != null) "Add photos" else null,
+                            onAction = { album?.let { nav.navigate(SelectRoute(MediaSource.All.encode(), mode = "pick", albumId = it.id)) } },
+                        )
+                    }
                 }
             }
         }
@@ -330,7 +336,7 @@ private fun PillAction(text: String, icon: ImageVector, enabled: Boolean = true,
     Surface(
         onClick = onClick, enabled = enabled, shape = CircleShape, color = androidx.compose.ui.graphics.Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f),
-        modifier = Modifier.height(48.dp),
+        modifier = Modifier.height(PILL_HEIGHT),
     ) {
         Row(Modifier.padding(start = 14.dp, end = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(icon, null, Modifier.size(20.dp))

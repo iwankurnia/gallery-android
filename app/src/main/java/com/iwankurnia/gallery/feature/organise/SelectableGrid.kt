@@ -156,7 +156,7 @@ internal fun <T, K : Any> SelectableGrid(
     onOpen: (T) -> Unit = {},
     onStartSelecting: () -> Unit = {},
     columns: Int = 3,
-    spacing: Dp = 3.dp,
+    spacing: Dp = 2.dp,
     header: (LazyGridScope.() -> Unit)? = null,
     footer: (LazyGridScope.() -> Unit)? = null,
     tile: @Composable (item: T, selected: Boolean, shape: Shape) -> Unit,
@@ -299,8 +299,9 @@ internal fun SelectTileFrame(
 ) {
     val bouncy = spring<Dp>(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow)
     val inset by animateDpAsState(if (selected) 6.dp else 0.dp, bouncy, label = "inset")
-    val outer by animateDpAsState(if (selected) 28.dp else 6.dp, bouncy, label = "outer")
-    val inner by animateDpAsState(if (selected) 22.dp else 6.dp, bouncy, label = "inner")
+    // Square tiles edge to edge; a selected one shrinks inside a rounded accent rim.
+    val outer by animateDpAsState(if (selected) 28.dp else 0.dp, bouncy, label = "outer")
+    val inner by animateDpAsState(if (selected) 22.dp else 0.dp, bouncy, label = "inner")
     val rim by animateColorAsState(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent, label = "rim")
     Box(
         modifier

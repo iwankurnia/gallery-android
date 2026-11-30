@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -90,6 +91,8 @@ import androidx.navigation.NavController
 import com.iwankurnia.gallery.appContainer
 import com.iwankurnia.gallery.core.data.MediaFilters
 import com.iwankurnia.gallery.core.data.VIEWER_LAST_ID
+import com.iwankurnia.gallery.core.ui.PILL_HEIGHT
+import com.iwankurnia.gallery.core.ui.GRID_SIDE
 import com.iwankurnia.gallery.core.ui.TitleBlock
 import com.iwankurnia.gallery.core.ui.TitleSpace
 import com.iwankurnia.gallery.core.ui.parallaxTitle
@@ -126,20 +129,9 @@ internal sealed interface LibCell {
     val type: String
 }
 
-internal data class DayHeaderCell(val epochDay: Long, val title: String, val items: List<MediaItem>, override val date: Long) : LibCell {
-    override val key: Any get() = "d$epochDay"
-    override val type: String get() = "dayHeader"
-}
-
 internal data class MonthHeaderCell(val monthKey: Long, val title: String, val total: Int, val shown: Int, override val date: Long) : LibCell {
     override val key: Any get() = "m$monthKey"
     override val type: String get() = "monthHeader"
-}
-
-/** A day's first photos: one 2x2 tile, then two rows of small ones filling the other columns. */
-internal data class LeadCell(val epochDay: Long, val items: List<MediaItem>, val roundBottom: Boolean, val columns: Int, override val date: Long) : LibCell {
-    override val key: Any get() = "l$epochDay"
-    override val type: String get() = "lead"
 }
 
 internal data class TileCell(val item: MediaItem, val corners: Corners, override val date: Long) : LibCell {
@@ -155,9 +147,6 @@ internal data class YearCell(val year: Int, val cover: MediaItem, val count: Int
 /** Rows of sample photos a month shows (times its column count). */
 private const val MONTH_ROWS = 3
 
-/** Photos in a day's lead block at [columns] wide, or 0 when the view is too narrow for one. */
-internal fun leadSize(columns: Int): Int = if (columns >= 3) 1 + 2 * (columns - 2) else 0
-
 /** Everything a view needs, built together so the grid never shows cells with the wrong column count. */
 internal data class LibraryLayout(val zoom: Zoom, val columns: Int, val sort: SortBy, val natural: Boolean, val cells: List<LibCell>)
 
@@ -168,27 +157,14 @@ internal fun buildLibrary(media: List<MediaItem>, zoom: Zoom, columns: Int, sort
             val sorted = if (sort == SortBy.DATE_TAKEN && natural) media else MediaFilters.sort(media, sort, isDescending(sort, natural))
             val n = sorted.size
             sorted.forEachIndexed { i, m ->
-                cells += TileCell(m, cornersFor(i, n, columns), if (sort == SortBy.DATE_ADDED) m.dateAdded else m.dateTaken)
+                // Square tiles edge to edge, like iOS Photos (his pick, 2026-11-30).
+                cells += TileCell(m, Corners.NONE, if (sort == SortBy.DATE_ADDED) m.dateAdded else m.dateTaken)
             }
-        }
-        Zoom.DAYS -> for (g in groupByDay(media, zone) { it.dateTaken }) {
-            val date = g.items.first().dateTaken
-            cells += DayHeaderCell(g.key, dayTitle(LocalDate.ofEpochDay(g.key), today), g.items, date)
-            val leadN = leadSize(columns)
-            val lead = leadN > 0 && g.items.size >= leadN
-            val rest: List<MediaItem>
-            if (lead) {
-                rest = g.items.subList(leadN, g.items.size)
-                cells += LeadCell(g.key, g.items.subList(0, leadN), rest.isEmpty(), columns, date)
-            } else {
-                rest = g.items
-            }
-            rest.forEachIndexed { i, m -> cells += TileCell(m, cornersFor(i, rest.size, columns, roundTop = !lead), m.dateTaken) }
         }
         Zoom.MONTHS -> for (g in groupByMonth(media, zone) { it.dateTaken }) {
             val shown = sampleEvenly(g.items, MONTH_ROWS * columns)
             cells += MonthHeaderCell(g.key, monthTitle(monthKeyToYearMonth(g.key), today), g.items.size, shown.size, g.items.first().dateTaken)
-            shown.forEachIndexed { i, m -> cells += TileCell(m, cornersFor(i, shown.size, columns), m.dateTaken) }
+            shown.forEach { m -> cells += TileCell(m, Corners.NONE, m.dateTaken) }
         }
         Zoom.YEARS -> for (g in groupByYear(media, zone) { it.dateTaken }) {
             // Cover: the newest photo that isn't a screenshot, else the newest item.
@@ -269,7 +245,6 @@ fun LibraryScreen(nav: NavController, startZoom: String) {
         } ?: return firstVisibleAnchor()
         return when (val cell = l.cells.getOrNull(hit.index - topItems(l))) {
             is TileCell -> Anchor(cell.item.id, cell.date, focal.y)
-            is LeadCell -> Anchor(cell.items.first().id, cell.date, focal.y)
             null -> null
             else -> Anchor(null, cell.date, focal.y)
         }
@@ -287,7 +262,7 @@ fun LibraryScreen(nav: NavController, startZoom: String) {
         if (a != null) {
             val t = topItems(l)
             var idx = if (a.itemId != null) l.cells.indexOfFirst { c ->
-                (c is TileCell && c.item.id == a.itemId) || (c is LeadCell && c.items.any { it.id == a.itemId })
+                c is TileCell && c.item.id == a.itemId
             } else -1
             val dateOrdered = l.zoom != Zoom.ALL || (l.sort == SortBy.DATE_TAKEN && l.natural)
             if (idx < 0 && a.date != null && dateOrdered) {
@@ -308,7 +283,7 @@ fun LibraryScreen(nav: NavController, startZoom: String) {
             if (id < 0) return@collectLatest
             val l = snapshotFlow { layout }.filterNotNull().first()
             h[VIEWER_LAST_ID] = -1L
-            val idx = l.cells.indexOfFirst { (it is TileCell && it.item.id == id) || (it is LeadCell && it.items.any { m -> m.id == id }) }
+            val idx = l.cells.indexOfFirst { it is TileCell && it.item.id == id }
             if (idx >= 0) bringIntoView(grid, idx + topItems(l))
         }
     }
@@ -355,18 +330,21 @@ fun LibraryScreen(nav: NavController, startZoom: String) {
         ) {
             val l = layout
             val cols = l?.columns ?: columns
+            val edgeToEdge = (l?.zoom ?: zoom) != Zoom.YEARS
+            val gridSide = if (edgeToEdge) 0.dp else GRID_SIDE
+            val side = GRID_SIDE - gridSide
             LazyVerticalGrid(
                 columns = GridCells.Fixed(cols),
                 state = grid,
                 modifier = Modifier.fillMaxSize(),
-                // In All the sort bar is pinned under the status bar, so the grid starts below it.
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = statusTop + 12.dp, bottom = navBottom + 124.dp),
+                // Photos run edge to edge; Years keeps its cards inside the margins. Text items add `side`.
+                contentPadding = PaddingValues(start = gridSide, end = gridSide, top = statusTop + 12.dp, bottom = navBottom + 124.dp),
                 horizontalArrangement = Arrangement.spacedBy(if (l?.zoom == Zoom.YEARS) 10.dp else 2.dp),
                 verticalArrangement = Arrangement.spacedBy(if (l?.zoom == Zoom.YEARS) 10.dp else 2.dp),
             ) {
                 item(key = "title", span = { GridItemSpan(maxLineSpan) }, contentType = "title") {
                     LibraryTitle(
-                        modifier = Modifier.parallaxTitle(grid, 0),
+                        modifier = Modifier.parallaxTitle(grid, 0).padding(horizontal = side),
                         counts = if (media == null) "" else counts,
                         onHidden = { nav.navigate(HiddenRoute) },
                         onSelect = select,
@@ -392,9 +370,12 @@ fun LibraryScreen(nav: NavController, startZoom: String) {
                                     onClick = { open(cell.item) }, onLongPress = preview.longPress(cell.item, allSource, px),
                                 )
                             }
-                            is DayHeaderCell -> DayHeader(cell)
-                            is MonthHeaderCell -> MonthHeader(cell, onSeeAll = { switchTo(Zoom.DAYS, Anchor(date = cell.date)) })
-                            is LeadCell -> LeadBlock(cell, open) { item, px -> preview.longPress(item, allSource, px) }
+                            // See all: that month in All, in date order.
+                            is MonthHeaderCell -> MonthHeader(cell, Modifier.padding(horizontal = side), onSeeAll = {
+                                sort = SortBy.DATE_TAKEN
+                                natural = true
+                                switchTo(Zoom.ALL, Anchor(date = cell.date))
+                            })
                             is YearCell -> YearCard(
                                 cell,
                                 onClick = { switchTo(Zoom.MONTHS, Anchor(date = cell.date)) },
@@ -408,7 +389,7 @@ fun LibraryScreen(nav: NavController, startZoom: String) {
                         Text(
                             "Photos you take or save will show up here.",
                             style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 32.dp),
+                            modifier = Modifier.padding(horizontal = side + 8.dp, vertical = 32.dp),
                         )
                     }
                 }
@@ -418,26 +399,28 @@ fun LibraryScreen(nav: NavController, startZoom: String) {
             }
 
             StatusBarScrim(Modifier.align(Alignment.TopCenter))
-            // Days and Months: the section you're in floats in a pill at the top once its own header
-            // has scrolled away; the next header pushes it up, like a sticky header.
-            val floating by remember { derivedStateOf { floatingSection(grid, layout) } }
+            // Months: the month you're in floats in a pill at the top once its own header has scrolled
+            // away; the next header pushes it up, like a sticky header. All: once the title has gone,
+            // the pill says which dates are on screen ("26 Apr – 26 May 2026").
+            val floating by remember { derivedStateOf { floatingSection(grid, layout, zone) } }
             val gapPx = with(density) { 8.dp.toPx() }
             val pillTopPx = with(density) { (statusTop + 8.dp).toPx() }
             var pillHeightPx by remember { mutableIntStateOf(0) }
-            var shownSection by remember { mutableStateOf<LibCell?>(null) }
-            floating?.let { shownSection = it.header }
-            AnimatedVisibility(
-                visible = floating != null,
-                enter = fadeIn(tween(150)),
-                exit = fadeOut(tween(150)),
-                modifier = Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = statusTop + 8.dp)
-                    .graphicsLayer {
-                        val next = floating?.nextTopPx ?: return@graphicsLayer
-                        translationY = (next - gapPx - (pillTopPx + pillHeightPx)).coerceAtMost(0f)
-                    }
-                    .onSizeChanged { pillHeightPx = it.height },
-            ) {
-                shownSection?.let { SectionPill(it) }
+            // Keeps the last text while the pill fades out.
+            var shownSection by remember { mutableStateOf<FloatingSection?>(null) }
+            floating?.let { shownSection = it }
+            val pillAlpha by animateFloatAsState(if (floating != null) 1f else 0f, tween(150), label = "sectionPill")
+            val pill = shownSection
+            if (pill != null && pillAlpha > 0f) {
+                Box(
+                    Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = statusTop + 8.dp)
+                        .graphicsLayer {
+                            alpha = pillAlpha
+                            // Months: the next month's header pushes the pill up. Set every frame.
+                            translationY = floating?.nextTopPx?.let { (it - gapPx - (pillTopPx + pillHeightPx)).coerceAtMost(0f) } ?: 0f
+                        }
+                        .onSizeChanged { pillHeightPx = it.height },
+                ) { SectionPill(pill) }
             }
             if (l != null && l.cells.size > 60) {
                 FastScroller(
@@ -569,14 +552,18 @@ private fun directionMenuLabel(by: SortBy, natural: Boolean): String {
     return if (by == SortBy.NAME) l else "$l first"
 }
 
-/** The section header the top of the grid is in (once that header has scrolled away) and the next header's top on screen. */
-private class FloatingSection(val header: LibCell, val nextTopPx: Float?)
+/**
+ * What the floating pill says (the month the top of the grid is in, or the dates on screen in All)
+ * and, in Months, the next header's top on screen, which pushes the pill up.
+ */
+private data class FloatingSection(val title: String, val detail: String?, val nextTopPx: Float?)
 
-private fun isSectionHeader(c: LibCell?): Boolean = c is DayHeaderCell || c is MonthHeaderCell
+private fun isSectionHeader(c: LibCell?): Boolean = c is MonthHeaderCell
 
-private fun floatingSection(grid: LazyGridState, layout: LibraryLayout?): FloatingSection? {
+private fun floatingSection(grid: LazyGridState, layout: LibraryLayout?, zone: ZoneId): FloatingSection? {
     val l = layout ?: return null
-    if (l.zoom != Zoom.DAYS && l.zoom != Zoom.MONTHS) return null
+    if (l.zoom == Zoom.ALL) return visibleDates(grid, l, zone)
+    if (l.zoom != Zoom.MONTHS) return null
     val info = grid.layoutInfo
     val visible = info.visibleItemsInfo
     val t = topItems(l)
@@ -592,57 +579,51 @@ private fun floatingSection(grid: LazyGridState, layout: LibraryLayout?): Floati
     val next = visible.firstOrNull { it.index > h + t && isSectionHeader(l.cells.getOrNull(it.index - t)) }
     // Item offsets count from below the top content padding; the pill is placed from the screen top.
     val nextTop = next?.let { (it.offset.y - info.viewportStartOffset).toFloat() }
-    return FloatingSection(l.cells[h], nextTop)
+    val month = l.cells[h] as MonthHeaderCell
+    return FloatingSection(month.title, plural(month.total, "item"), nextTop)
 }
 
-/** A floating section title: the day (with its place) or the month, in a pill like the viewer's title. */
+/** All, sorted by a date: the dates the tiles on screen cover, once the Library title has mostly scrolled away. */
+private fun visibleDates(grid: LazyGridState, l: LibraryLayout, zone: ZoneId): FloatingSection? {
+    if (l.sort != SortBy.DATE_TAKEN && l.sort != SortBy.DATE_ADDED) return null
+    val info = grid.layoutInfo
+    val t = topItems(l)
+    val visible = info.visibleItemsInfo
+    val title = visible.firstOrNull { it.index == 0 }
+    if (title != null && title.offset.y + title.size.height * 0.6f > 0) return null
+    var newest = Long.MIN_VALUE
+    var oldest = Long.MAX_VALUE
+    for (it in visible) {
+        if (it.offset.y + it.size.height <= 0 || it.offset.y >= info.viewportEndOffset) continue
+        val cell = l.cells.getOrNull(it.index - t) as? TileCell ?: continue
+        if (cell.date > newest) newest = cell.date
+        if (cell.date < oldest) oldest = cell.date
+    }
+    if (newest == Long.MIN_VALUE) return null
+    return FloatingSection(dateRange(oldest, newest, zone), null, null)
+}
+
+/** A floating section title (the month, or All's dates on screen), in a pill like the viewer's title. */
 @Composable
-private fun SectionPill(cell: LibCell) {
+private fun SectionPill(section: FloatingSection) {
     val scheme = MaterialTheme.colorScheme
     Row(
-        Modifier.shadow(6.dp, CircleShape, clip = false)
+        Modifier.heightIn(min = PILL_HEIGHT)
+            .shadow(6.dp, CircleShape, clip = false)
             .background(scheme.surfaceContainerHigh.copy(alpha = 0.92f), CircleShape)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        when (cell) {
-            is DayHeaderCell -> {
-                Text(cell.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = scheme.onSurface, maxLines = 1)
-                val locations by appContainer().locations.locations.collectAsState()
-                val point = remember(cell.items, locations) { dominantPoint(cell.items.mapNotNull { locations[it.id] }) }
-                rememberPlaceName(point)?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            is MonthHeaderCell -> {
-                Text(cell.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = scheme.onSurface, maxLines = 1)
-                Text(plural(cell.total, "item"), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1)
-            }
-            else -> Unit
-        }
+        Text(section.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = scheme.onSurface, maxLines = 1)
+        section.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1) }
     }
 }
 
 @Composable
-private fun DayHeader(cell: DayHeaderCell) {
-    val locations by appContainer().locations.locations.collectAsState()
-    val point = remember(cell.items, locations) { dominantPoint(cell.items.mapNotNull { locations[it.id] }) }
-    val place = rememberPlaceName(point)
+private fun MonthHeader(cell: MonthHeaderCell, modifier: Modifier, onSeeAll: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 18.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(cell.title, style = MaterialTheme.typography.titleLarge, maxLines = 1)
-        if (place != null) Caption(place, Modifier.padding(bottom = 2.dp))
-    }
-}
-
-@Composable
-private fun MonthHeader(cell: MonthHeaderCell, onSeeAll: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(start = 8.dp, top = 18.dp, bottom = 6.dp),
+        modifier.fillMaxWidth().padding(start = 8.dp, top = 18.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -650,33 +631,6 @@ private fun MonthHeader(cell: MonthHeaderCell, onSeeAll: () -> Unit) {
             Caption(plural(cell.total, "item"))
         }
         if (cell.total > cell.shown) PillButton("See all", onSeeAll)
-    }
-}
-
-@Composable
-private fun LeadBlock(cell: LeadCell, open: (MediaItem) -> Unit, longPress: (MediaItem, Int) -> ((Rect) -> Unit)) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val gap = 2.dp
-        val cols = cell.columns
-        val unit = (maxWidth - gap * (cols - 1)) / cols
-        val smallPx = thumbPx(cols)
-        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-            val big = cell.items[0]
-            PhotoTile(
-                big, Corners(true, false, false, cell.roundBottom).shape(), Modifier.size(unit * 2 + gap), sizePx = 768,
-                onClick = { open(big) }, onLongPress = longPress(big, 768),
-            )
-            // The other columns, two small photos each; the outer corners round off the block.
-            for (c in 0 until cols - 2) {
-                val last = c == cols - 3
-                Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-                    val a = cell.items[1 + c * 2]
-                    val b = cell.items[2 + c * 2]
-                    PhotoTile(a, Corners(false, last, false, false).shape(), Modifier.size(unit), sizePx = smallPx, onClick = { open(a) }, onLongPress = longPress(a, smallPx))
-                    PhotoTile(b, Corners(false, false, last && cell.roundBottom, false).shape(), Modifier.size(unit), sizePx = smallPx, onClick = { open(b) }, onLongPress = longPress(b, smallPx))
-                }
-            }
-        }
     }
 }
 

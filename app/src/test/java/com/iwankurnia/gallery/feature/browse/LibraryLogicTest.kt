@@ -121,15 +121,26 @@ class LibraryLogicTest {
     }
 
     @Test fun zoomParsingAndSteps() {
-        assertEquals(Zoom.DAYS, Zoom.from("DAYS"))
+        // Days is gone: its name (from older saved state or links) opens All.
+        assertEquals(Zoom.ALL, Zoom.from("DAYS"))
         assertEquals(Zoom.ALL, Zoom.from("all"))
         assertEquals(Zoom.MONTHS, Zoom.from("Months"))
-        assertEquals(Zoom.DAYS, Zoom.from("nonsense"))
-        assertEquals(Zoom.DAYS, Zoom.from(null))
-        assertEquals(Zoom.MONTHS, Zoom.DAYS.bigger())
+        assertEquals(Zoom.ALL, Zoom.from("nonsense"))
+        assertEquals(Zoom.ALL, Zoom.from(null))
+        assertEquals(listOf(Zoom.YEARS, Zoom.MONTHS, Zoom.ALL), Zoom.entries)
+        assertEquals(Zoom.MONTHS, Zoom.ALL.bigger())
         assertEquals(Zoom.YEARS, Zoom.YEARS.bigger())
-        assertEquals(Zoom.ALL, Zoom.DAYS.smaller())
+        assertEquals(Zoom.ALL, Zoom.MONTHS.smaller())
         assertEquals(Zoom.ALL, Zoom.ALL.smaller())
+    }
+
+    @Test fun dateRangeText() {
+        val z = java.time.ZoneOffset.UTC
+        fun ms(y: Int, m: Int, d: Int) = java.time.LocalDate.of(y, m, d).atStartOfDay(z).toInstant().toEpochMilli() + 3_600_000
+        assertEquals("26 May 2026", dateRange(ms(2026, 5, 26), ms(2026, 5, 26), z))
+        assertEquals("3–26 May 2026", dateRange(ms(2026, 5, 26), ms(2026, 5, 3), z))
+        assertEquals("26 Apr – 26 May 2026", dateRange(ms(2026, 4, 26), ms(2026, 5, 26), z))
+        assertEquals("28 Dec 2025 – 3 Jan 2026", dateRange(ms(2026, 1, 3), ms(2025, 12, 28), z))
     }
 
     @Test fun dominantPlaceIsTheBusiestCell() {

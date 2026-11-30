@@ -159,7 +159,13 @@ fun MediaThumb(
     }
 }
 
-/** Round tonal icon button, 44 dp, the app's standard small action. */
+/**
+ * Height of every text pill and small round button (was 44 dp; his "it's too thin", 2026-11-30).
+ * Floating pills holding these are this plus 6 dp all round, so 64 dp.
+ */
+val PILL_HEIGHT = 52.dp
+
+/** Round tonal icon button, [PILL_HEIGHT], the app's standard small action. */
 @Composable
 fun RoundIconButton(
     icon: ImageVector,
@@ -171,7 +177,7 @@ fun RoundIconButton(
 ) {
     IconButton(
         onClick = onClick,
-        modifier = modifier.size(44.dp),
+        modifier = modifier.size(PILL_HEIGHT),
         colors = IconButtonDefaults.iconButtonColors(containerColor = container, contentColor = content),
     ) { Icon(icon, contentDescription = contentDescription) }
 }
@@ -192,6 +198,9 @@ fun FloatingPill(modifier: Modifier = Modifier, content: @Composable RowScope.()
         Row(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically, content = content)
     }
 }
+
+/** Side margin for titles, headers and text inside an edge-to-edge photo grid. */
+val GRID_SIDE = 12.dp
 
 /**
  * One UI style page header: the big title sits low in a tall block with empty space above it, which

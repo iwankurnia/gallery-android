@@ -10,7 +10,7 @@ import kotlinx.serialization.Serializable
  */
 
 // Browse (feature.browse)
-@Serializable data class LibraryRoute(val startZoom: String = "DAYS")
+@Serializable data class LibraryRoute(val startZoom: String = "ALL")
 @Serializable data object CollectionsRoute
 @Serializable data object SearchRoute
 @Serializable data class MapRoute(val focusLat: Double? = null, val focusLon: Double? = null)

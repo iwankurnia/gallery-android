@@ -27,6 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.iwankurnia.gallery.core.ui.GRID_SIDE
 import com.iwankurnia.gallery.core.ui.parallaxTitle
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.ui.platform.LocalContext
@@ -115,7 +116,7 @@ internal fun SelectContent(nav: NavController, source: MediaSource, mode: String
                 modifier = Modifier.fillMaxSize(),
                 header = {
                     item(key = "header", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
-                        SelectHeader(count, title, "Tap, or drag across photos to select many", Modifier.parallaxTitle(grid, 0).padding(bottom = 10.dp))
+                        SelectHeader(count, title, "Tap, or drag across photos to select many", Modifier.parallaxTitle(grid, 0).padding(start = GRID_SIDE, end = GRID_SIDE, bottom = 10.dp))
                     }
                 },
             ) { item, _, shape -> MediaThumb(item, Modifier.fillMaxSize(), shape) }
