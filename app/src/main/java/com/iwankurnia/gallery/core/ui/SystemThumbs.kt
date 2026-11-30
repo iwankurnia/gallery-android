@@ -31,7 +31,10 @@ class SystemThumbFetcher(private val data: SystemThumb, private val options: Opt
         // Coil cancels the request when a tile scrolls away: stop MediaStore's work too.
         currentCoroutineContext().job.invokeOnCompletion { cause -> if (cause != null) signal.cancel() }
         val bitmap = options.context.contentResolver.loadThumbnail(data.uri, android.util.Size(w, h), signal)
-        return ImageFetchResult(image = bitmap.asImage(), isSampled = true, dataSource = DataSource.DISK)
+        // Not "sampled": each size has its own memory-cache key, so the cached thumbnail is always
+        // the one asked for. Marked sampled, Coil compared its size to the tile's and, for any
+        // photo that isn't square, judged it too small for a cropped tile and loaded it again.
+        return ImageFetchResult(image = bitmap.asImage(), isSampled = false, dataSource = DataSource.DISK)
     }
 
     class Factory : Fetcher.Factory<SystemThumb> {

@@ -50,7 +50,7 @@ import com.iwankurnia.gallery.core.ui.formatCount
 @Composable
 internal fun CopyToFolderSheet(item: MediaItem, onPick: (Bucket) -> Unit, onDismiss: () -> Unit) {
     val container = appContainer()
-    val buckets by remember { container.media.buckets }.collectAsState(initial = emptyList())
+    val buckets by container.media.buckets.collectAsState()
     val usable = buckets.filter { it.id != item.bucketId && canCopyInto(it.relativePath, item.isVideo) }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

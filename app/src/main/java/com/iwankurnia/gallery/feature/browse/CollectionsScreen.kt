@@ -97,7 +97,7 @@ fun CollectionsScreen(nav: NavController) {
     val app = appContainer()
     val media by app.media.media.collectAsState()
     val trashed by app.media.trashed.collectAsState()
-    val buckets by app.media.buckets.collectAsState(initial = emptyList())
+    val buckets by app.media.buckets.collectAsState()
     val albums by app.albums.albums.collectAsState()
     val settings by app.settings.settings.collectAsState()
     val hidden by app.vault.status.collectAsState()
@@ -122,7 +122,7 @@ fun CollectionsScreen(nav: NavController) {
         ) {
             item(key = "head", span = { GridItemSpan(maxLineSpan) }) {
                 // Its own page, not a continuation of the Library, so no strip of recent photos above the title.
-                TitleBlock(Modifier.parallaxTitle(grid, 0).padding(horizontal = 8.dp), after = TitleSpace.CONTENT_GAP - 22.dp) { // grid 10 + tiles 12
+                TitleBlock(Modifier.parallaxTitle(grid, 0).padding(horizontal = 8.dp), after = TitleSpace.CONTENT_GAP - 22.dp, topHint = 0.dp) { // grid 10 + tiles 12
                     Text("Collections", style = MaterialTheme.typography.headlineLarge)
                 }
             }
@@ -167,10 +167,10 @@ fun CollectionsScreen(nav: NavController) {
                     Caption("No folders yet", Modifier.padding(horizontal = 20.dp))
                 } else {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        buckets.take(4).forEach { b ->
+                        buckets.take(COLLECTIONS_FOLDERS).forEach { b ->
                             FolderCookie(b, Modifier.weight(1f), coverSize = 72) { nav.openBucket(b) }
                         }
-                        repeat(4 - buckets.take(4).size) { Spacer(Modifier.weight(1f)) }
+                        repeat(COLLECTIONS_FOLDERS - buckets.take(COLLECTIONS_FOLDERS).size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
@@ -244,7 +244,7 @@ internal fun FolderCookie(b: Bucket, modifier: Modifier = Modifier, coverSize: I
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        MediaThumb(b.cover, Modifier.size(coverSize.dp), shape = Cookie9, showBadges = false, sizePx = 256)
+        MediaThumb(b.cover, Modifier.size(coverSize.dp), shape = Cookie9, showBadges = false, sizePx = FOLDER_COVER_PX)
         Text(
             b.name, style = MaterialTheme.typography.bodyMedium, fontWeight = if (showCount) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, lineHeight = 17.sp,
@@ -253,14 +253,23 @@ internal fun FolderCookie(b: Bucket, modifier: Modifier = Modifier, coverSize: I
     }
 }
 
+/** Folder covers Collections shows first, at the size it shows them (for [prefetchThumbs]). */
+internal const val FOLDER_COVER_PX = 256
+internal const val ALBUM_COVER_PX = 512
+internal const val COLLECTIONS_FOLDERS = 4
+
+/** An album's cover: the one chosen for it, else its newest photo. */
+internal fun albumCover(album: Album, byId: Map<Long, MediaItem>): MediaItem? =
+    album.coverId?.let { byId[it] } ?: album.itemIds.mapNotNull { byId[it] }.maxByOrNull { it.dateTaken }
+
 @Composable
 private fun AlbumCard(album: Album, byId: Map<Long, MediaItem>, onClick: () -> Unit) {
-    val present = remember(album, byId) { album.itemIds.mapNotNull { byId[it] } }
-    val cover = remember(album, present) { album.coverId?.let { byId[it] } ?: present.maxByOrNull { it.dateTaken } }
+    val count = remember(album, byId) { album.itemIds.count { it in byId } }
+    val cover = remember(album, byId) { albumCover(album, byId) }
     Column(Modifier.clickable(onClickLabel = "Open ${album.name}", onClick = onClick), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val shape = RoundedCornerShape(24.dp)
         if (cover != null) {
-            MediaThumb(cover, Modifier.fillMaxWidth().height(150.dp), shape = shape, showBadges = false, sizePx = 512)
+            MediaThumb(cover, Modifier.fillMaxWidth().height(150.dp), shape = shape, showBadges = false, sizePx = ALBUM_COVER_PX)
         } else {
             Box(Modifier.fillMaxWidth().height(150.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, shape), contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.PhotoLibrary, null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -268,7 +277,7 @@ private fun AlbumCard(album: Album, byId: Map<Long, MediaItem>, onClick: () -> U
         }
         Column(Modifier.padding(horizontal = 6.dp)) {
             Text(album.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Caption(formatCount(present.size))
+            Caption(formatCount(count))
         }
     }
 }

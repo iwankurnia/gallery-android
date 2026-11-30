@@ -60,6 +60,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import com.iwankurnia.gallery.core.ui.prefetchThumbs
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -201,6 +203,16 @@ private fun topItems(l: LibraryLayout?): Int = 1 // the title row (sorting lives
 fun LibraryScreen(nav: NavController, startZoom: String) {
     val app = appContainer()
     val media by app.media.media.collectAsState()
+    // Collections is one tap away and opens instantly: have its folder and album covers in memory
+    // first, so it never draws grey covers that fill in a moment later.
+    val prefetchContext = LocalContext.current
+    val buckets by app.media.buckets.collectAsState()
+    val albums by app.albums.albums.collectAsState()
+    LaunchedEffect(buckets, albums, media) {
+        val byId = media.orEmpty().associateBy { it.id }
+        prefetchThumbs(prefetchContext, buckets.take(COLLECTIONS_FOLDERS).map { it.cover }, FOLDER_COVER_PX)
+        prefetchThumbs(prefetchContext, albums.take(4).mapNotNull { albumCover(it, byId) }, ALBUM_COVER_PX)
+    }
     var zoom by rememberSaveable { mutableStateOf(Zoom.from(startZoom)) }
     var sort by rememberSaveable { mutableStateOf(SortBy.DATE_TAKEN) }
     var natural by rememberSaveable { mutableStateOf(true) }

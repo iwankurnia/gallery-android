@@ -32,6 +32,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.navigation.NavBackStackEntry
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -96,6 +98,25 @@ class CookieShape(private val lobes: Int = 9, private val depth: Float = 0.08f) 
 val Cookie9 = CookieShape(9)
 
 /** A photo or video thumbnail from MediaStore, centre-cropped, with a duration badge for videos. */
+/**
+ * The request a thumbnail makes. Grid-sized tiles use Android's cached thumbnail; bigger ones
+ * decode the photo itself. [prefetchThumbs] makes the same request, so it lands in the memory
+ * cache under the same key.
+ */
+internal fun thumbRequest(context: android.content.Context, item: MediaItem, sizePx: Int): ImageRequest =
+    ImageRequest.Builder(context)
+        .data(if (sizePx <= SYSTEM_THUMB_MAX_PX) SystemThumb(item.uri) else item.uri)
+        .size(sizePx)
+        .precision(Precision.INEXACT)
+        .memoryCacheKey("thumb-${item.id}-$sizePx-${item.dateTaken}")
+        .build()
+
+/** Loads thumbnails into memory ahead of time, so a page that shows them draws them on its first frame. */
+fun prefetchThumbs(context: android.content.Context, items: List<MediaItem>, sizePx: Int) {
+    val loader = coil3.SingletonImageLoader.get(context)
+    items.forEach { loader.enqueue(thumbRequest(context, it, sizePx)) }
+}
+
 @Composable
 fun MediaThumb(
     item: MediaItem,
@@ -126,13 +147,7 @@ fun MediaThumb(
             )
         }
         AsyncImage(
-            model = ImageRequest.Builder(context)
-                // Grid-sized tiles: Android's cached thumbnail; bigger ones decode the photo itself.
-                .data(if (sizePx <= SYSTEM_THUMB_MAX_PX) SystemThumb(item.uri) else item.uri)
-                .size(sizePx)
-                .precision(Precision.INEXACT)
-                .memoryCacheKey("thumb-${item.id}-$sizePx-${item.dateTaken}")
-                .build(),
+            model = remember(item.id, item.dateTaken, sizePx) { thumbRequest(context, item, sizePx) },
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
@@ -227,7 +242,10 @@ object TitleSpace {
      */
     val CONTENT_GAP = 32.dp
 
-    /** Where a title's top is taken to be until it has been measured once (under the status bar). */
+    /**
+     * Where a title's top is taken to be until it has been measured once (under the status bar).
+     * A page whose title block is the first thing under the status bar passes 0 dp as its hint.
+     */
     val FALLBACK_TOP = 88.dp
 }
 
@@ -240,20 +258,39 @@ object TitleSpace {
  * The block measures its own top once (at rest, before any scrolling) and grows until the content,
  * [TitleSpace.CONTENT_GAP] below it, starts at [TitleSpace.CONTENT_AT] of the window.
  */
+/** Where each kind of page's title block starts, once measured (see [TitleBlock]). */
+private object TitleTops {
+    private val map = HashMap<String, Float>()
+    @Synchronized fun get(key: String): Float? = map[key]
+    @Synchronized fun put(key: String, top: Float) { map[key] = top }
+}
+
 @Composable
-fun TitleBlock(modifier: Modifier = Modifier, after: Dp = TitleSpace.AFTER, content: @Composable ColumnScope.() -> Unit) {
+fun TitleBlock(
+    modifier: Modifier = Modifier,
+    after: Dp = TitleSpace.AFTER,
+    topHint: Dp = TitleSpace.FALLBACK_TOP,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val density = LocalDensity.current
     val windowPx = LocalWindowInfo.current.containerSize.height
     val statusPx = WindowInsets.statusBars.getTop(density)
+    // The measured top is kept per kind of page for the life of the app, so a page opened again
+    // (a new back-stack entry each time, like Collections) lays out right on its first frame
+    // instead of moving its title a frame later.
+    val route = (LocalLifecycleOwner.current as? NavBackStackEntry)?.destination?.route
+    val cacheKey = "$route|$windowPx|$statusPx"
     // Saveable, so a grid that drops the title off screen and brings it back keeps the first value.
-    var measuredTop by rememberSaveable(windowPx) { mutableStateOf(-1f) }
-    val top = if (measuredTop >= 0f) measuredTop else statusPx + with(density) { TitleSpace.FALLBACK_TOP.toPx() }
+    var measuredTop by rememberSaveable(windowPx) { mutableStateOf(TitleTops.get(cacheKey) ?: -1f) }
+    // A remembered top is only a first guess: every page still measures itself once and corrects it.
+    var checked by rememberSaveable(windowPx) { mutableStateOf(false) }
+    val top = if (measuredTop >= 0f) measuredTop else statusPx + with(density) { topHint.toPx() }
     val minHeight = with(density) { (windowPx * TitleSpace.CONTENT_AT - top).toDp() } - TitleSpace.CONTENT_GAP
     Column(
         modifier
             .padding(bottom = after)
             .onGloballyPositioned { c ->
-                if (measuredTop < 0f) {
+                if (!checked) {
                     // A page opens with a scale-in about the window's centre (AppNavHost), so the
                     // first frame sees the title out of place. The block's own height gives the
                     // scale, and undoing it gives the resting top.
@@ -263,7 +300,11 @@ fun TitleBlock(modifier: Modifier = Modifier, after: Dp = TitleSpace.AFTER, cont
                     val mid = windowPx / 2f
                     val y = if (s in 0.5f..1.5f) mid + (y0 - mid) / s else y0
                     // Only at rest: a title above the status bar has already been scrolled.
-                    if (y >= statusPx - 1f) measuredTop = y
+                    if (y >= statusPx - 1f) {
+                        checked = true
+                        if (kotlin.math.abs(y - measuredTop) > 0.5f) measuredTop = y
+                        TitleTops.put(cacheKey, y)
+                    }
                 }
             }
             .heightIn(min = minHeight.coerceAtLeast(TitleSpace.MIN)),

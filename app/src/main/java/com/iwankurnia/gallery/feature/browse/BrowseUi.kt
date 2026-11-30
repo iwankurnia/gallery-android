@@ -221,9 +221,9 @@ internal fun LibraryBar(
 ) {
     BoxWithConstraints(modifier.fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 16.dp), contentAlignment = Alignment.Center) {
         val compact = maxWidth < 372.dp
-        // The zoom pill is PILL_HEIGHT segments plus 6 dp padding (64 dp); Collections matches it.
+        // The zoom pill is PILL_HEIGHT segments plus 6 dp padding (64 dp); Collections and Search
+        // match it, as in Files.
         val small = if (compact) 56.dp else 64.dp
-        val big = if (compact) 60.dp else 68.dp
         val segPad = if (compact) 10.dp else 14.dp
         // The zoom pill sits in the exact centre; Collections and Search sit at the two edges.
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -256,7 +256,7 @@ internal fun LibraryBar(
                 }
             }
             RoundButton(
-                Icons.Rounded.Search, "Search photos", onSearch, Modifier.align(Alignment.CenterEnd), size = big,
+                Icons.Rounded.Search, "Search photos", onSearch, Modifier.align(Alignment.CenterEnd), size = small,
                 container = MaterialTheme.colorScheme.primary, content = MaterialTheme.colorScheme.onPrimary,
             )
         }

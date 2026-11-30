@@ -51,8 +51,9 @@ private fun folderCover(columns: Int): Int = when (columns) { 2 -> 120; 3 -> 76;
 /** All device folders as a grid of cookie covers (3 columns; pinch for 2 to 5). */
 @Composable
 fun FoldersScreen(nav: NavController) {
-    val buckets by appContainer().media.buckets.collectAsState(initial = LastLists.get("folders"))
-    LaunchedEffect(buckets) { buckets?.let { LastLists.put("folders", it) } }
+    val buckets by appContainer().media.buckets.collectAsState()
+    // Folders come from the media list: until that has loaded, an empty list means "not yet", not "none".
+    val loaded = appContainer().media.media.collectAsState().value != null
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val grid = rememberLazyGridState()
@@ -67,7 +68,7 @@ fun FoldersScreen(nav: NavController) {
         val a = pendingAnchor
         pendingAnchor = null
         if (a != null) {
-            val idx = buckets.orEmpty().indexOfFirst { it.id == a.first }
+            val idx = buckets.indexOfFirst { it.id == a.first }
             if (idx >= 0) {
                 grid.scrollToItem(idx + FOLDERS_HEADER_ITEMS)
                 grid.scrollBy(-(a.second - padTopPx).coerceAtLeast(0f))
@@ -80,7 +81,7 @@ fun FoldersScreen(nav: NavController) {
         val hit = grid.layoutInfo.visibleItemsInfo.firstOrNull {
             focal.x >= it.offset.x && focal.x <= it.offset.x + it.size.width && fy >= it.offset.y && fy <= it.offset.y + it.size.height
         } ?: return null
-        return buckets?.getOrNull(hit.index - FOLDERS_HEADER_ITEMS)?.let { it.id to focal.y }
+        return buckets.getOrNull(hit.index - FOLDERS_HEADER_ITEMS)?.let { it.id to focal.y }
     }
 
     SwipeDownToClose(atTop = { !grid.canScrollBackward }, onClose = { nav.popBackStack() }) {
@@ -117,13 +118,13 @@ fun FoldersScreen(nav: NavController) {
                     }
                 }
             }
-            val list = buckets.orEmpty()
+            val list = buckets
             items(list, key = { it.id }) { b ->
                 Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                     FolderCookie(b, Modifier.padding(horizontal = 4.dp, vertical = 10.dp), coverSize = folderCover(columns), showCount = true) { nav.openBucket(b) }
                 }
             }
-            if (buckets != null && list.isEmpty()) {
+            if (loaded && list.isEmpty()) {
                 item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { EmptyList("No folders with photos yet.") }
             }
         }

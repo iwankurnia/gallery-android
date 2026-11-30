@@ -49,12 +49,18 @@ class MediaRepository(private val context: Context) {
             .flowOn(Dispatchers.IO)
             .stateIn(scope, SharingStarted.Eagerly, null)
 
-    /** Device folders, biggest first. */
-    val buckets: Flow<List<Bucket>> = media.map { list ->
+    /**
+     * Device folders, biggest first. Kept up to date all the time (not worked out when a page asks),
+     * so Collections and Device folders have the list on their first frame instead of drawing an
+     * empty row and filling it a moment later.
+     */
+    val buckets: StateFlow<List<Bucket>> = media.map { list ->
         (list ?: emptyList()).groupBy { it.bucketId }.map { (id, items) ->
             Bucket(id, items.first().bucketName, items.first().relativePath, items.size, items.first())
         }.sortedByDescending { it.count }
     }
+        .flowOn(Dispatchers.Default)
+        .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     fun byId(id: Long): MediaItem? = media.value?.firstOrNull { it.id == id }
 
