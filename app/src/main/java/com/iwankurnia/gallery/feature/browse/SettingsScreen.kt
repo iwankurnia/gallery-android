@@ -65,8 +65,11 @@ fun SettingsScreen(nav: NavController) {
                 .padding(start = 12.dp, end = 12.dp, top = statusTop + 8.dp, bottom = navBottom + 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            BackButton({ nav.popBackStack() })
-            Text("Settings", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.parallaxTitle(scroll).padding(horizontal = 8.dp, vertical = 4.dp))
+            // Back and the title drift and fade together as one block.
+            Column(Modifier.parallaxTitle(scroll), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                BackButton({ nav.popBackStack() })
+                Text("Settings", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+            }
 
             GroupLabel("Look")
             Group {

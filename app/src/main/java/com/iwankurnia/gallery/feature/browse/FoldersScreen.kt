@@ -67,7 +67,7 @@ fun FoldersScreen(nav: NavController) {
         if (a != null) {
             val idx = buckets.orEmpty().indexOfFirst { it.id == a.first }
             if (idx >= 0) {
-                grid.scrollToItem(idx + 2)
+                grid.scrollToItem(idx + FOLDERS_HEADER_ITEMS)
                 grid.scrollBy(-(a.second - padTopPx).coerceAtLeast(0f))
             }
         }
@@ -78,7 +78,7 @@ fun FoldersScreen(nav: NavController) {
         val hit = grid.layoutInfo.visibleItemsInfo.firstOrNull {
             focal.x >= it.offset.x && focal.x <= it.offset.x + it.size.width && fy >= it.offset.y && fy <= it.offset.y + it.size.height
         } ?: return null
-        return buckets?.getOrNull(hit.index - 2)?.let { it.id to focal.y }
+        return buckets?.getOrNull(hit.index - FOLDERS_HEADER_ITEMS)?.let { it.id to focal.y }
     }
 
     SwipeDownToClose(atTop = { !grid.canScrollBackward }, onClose = { nav.popBackStack() }) {
@@ -102,16 +102,17 @@ fun FoldersScreen(nav: NavController) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            item(key = "back", span = { GridItemSpan(maxLineSpan) }) {
-                Box { BackButton({ nav.popBackStack() }) }
-            }
-            item(key = "title", span = { GridItemSpan(maxLineSpan) }) {
-                Column(Modifier.parallaxTitle(grid, 1).padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Device folders", style = MaterialTheme.typography.headlineLarge)
-                    Text(
-                        "The real folders on this phone. Other apps and file managers see these too.",
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+            // Back and the title drift and fade together as one block.
+            item(key = "head", span = { GridItemSpan(maxLineSpan) }) {
+                Column(Modifier.parallaxTitle(grid, 0)) {
+                    Box { BackButton({ nav.popBackStack() }) }
+                    Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 16.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Device folders", style = MaterialTheme.typography.headlineLarge)
+                        Text(
+                            "The real folders on this phone. Other apps and file managers see these too.",
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
             val list = buckets.orEmpty()
@@ -128,3 +129,6 @@ fun FoldersScreen(nav: NavController) {
     }
     }
 }
+
+/** Grid items before the first folder: the Back-and-title block. */
+private const val FOLDERS_HEADER_ITEMS = 1

@@ -195,40 +195,41 @@ fun MediaListScreen(nav: NavController, source: MediaSource, title: String, subt
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            item(key = "top", span = { GridItemSpan(maxLineSpan) }) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    BackButton({ nav.popBackStack() })
-                    Spacer(Modifier.weight(1f))
-                    IconButton(
-                        onClick = { sharing = true },
-                        enabled = !sorted.isNullOrEmpty(),
-                        modifier = Modifier.size(44.dp),
-                        colors = IconButtonDefaults.iconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
-                        ),
-                    ) { Icon(Icons.Rounded.Share, "Share") }
-                    if (album != null) {
-                        Spacer(Modifier.width(8.dp))
-                        Box {
-                            RoundIconButton(Icons.Rounded.MoreVert, "Album options", { menu = true })
-                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(24.dp)) {
-                                DropdownMenuItem(text = { Text("Rename album") }, onClick = { menu = false; renaming = true })
-                                DropdownMenuItem(text = { Text("Choose cover photo") }, onClick = { menu = false; choosingCover = true }, enabled = !sorted.isNullOrEmpty())
-                                DropdownMenuItem(
-                                    text = { Text("Delete album (photos stay)", color = MaterialTheme.colorScheme.error) },
-                                    onClick = { menu = false; deleting = true },
-                                )
+            // The buttons and the title drift and fade together as one block (no gap under the status bar).
+            item(key = "head", span = { GridItemSpan(maxLineSpan) }) {
+                Column(Modifier.parallaxTitle(grid, 0)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        BackButton({ nav.popBackStack() })
+                        Spacer(Modifier.weight(1f))
+                        IconButton(
+                            onClick = { sharing = true },
+                            enabled = !sorted.isNullOrEmpty(),
+                            modifier = Modifier.size(44.dp),
+                            colors = IconButtonDefaults.iconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
+                            ),
+                        ) { Icon(Icons.Rounded.Share, "Share") }
+                        if (album != null) {
+                            Spacer(Modifier.width(8.dp))
+                            Box {
+                                RoundIconButton(Icons.Rounded.MoreVert, "Album options", { menu = true })
+                                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(24.dp)) {
+                                    DropdownMenuItem(text = { Text("Rename album") }, onClick = { menu = false; renaming = true })
+                                    DropdownMenuItem(text = { Text("Choose cover photo") }, onClick = { menu = false; choosingCover = true }, enabled = !sorted.isNullOrEmpty())
+                                    DropdownMenuItem(
+                                        text = { Text("Delete album (photos stay)", color = MaterialTheme.colorScheme.error) },
+                                        onClick = { menu = false; deleting = true },
+                                    )
+                                }
                             }
                         }
                     }
-                }
-            }
-            item(key = "title", span = { GridItemSpan(maxLineSpan) }) {
-                Column(Modifier.parallaxTitle(grid, 1).padding(start = 8.dp, end = 8.dp, top = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(shownTitle, style = MaterialTheme.typography.headlineLarge)
-                    Text(shownSubtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(shownTitle, style = MaterialTheme.typography.headlineLarge)
+                        Text(shownSubtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
             item(key = "actions", span = { GridItemSpan(maxLineSpan) }) {
@@ -319,7 +320,7 @@ fun MediaListScreen(nav: NavController, source: MediaSource, title: String, subt
 }
 
 /** Back row, title and action row sit above the photos in the grid. */
-private const val LIST_HEADER_ITEMS = 3
+private const val LIST_HEADER_ITEMS = 2
 
 @Composable
 private fun PillAction(text: String, icon: ImageVector, enabled: Boolean = true, onClick: () -> Unit) {
