@@ -54,6 +54,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.iwankurnia.gallery.core.ui.TitleBlock
+import com.iwankurnia.gallery.core.ui.TitleSpace
 import com.iwankurnia.gallery.core.ui.parallaxTitle
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.ui.draw.alpha
@@ -120,7 +122,9 @@ fun CollectionsScreen(nav: NavController) {
         ) {
             item(key = "head", span = { GridItemSpan(maxLineSpan) }) {
                 // Its own page, not a continuation of the Library, so no strip of recent photos above the title.
-                Text("Collections", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.parallaxTitle(grid, 0).padding(start = 8.dp, end = 8.dp, top = 28.dp))
+                TitleBlock(Modifier.parallaxTitle(grid, 0).padding(horizontal = 8.dp), after = TitleSpace.CONTENT_GAP - 22.dp) { // grid 10 + tiles 12
+                    Text("Collections", style = MaterialTheme.typography.headlineLarge)
+                }
             }
             item(key = "tiles", span = { GridItemSpan(maxLineSpan) }) {
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

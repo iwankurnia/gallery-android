@@ -32,6 +32,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.iwankurnia.gallery.core.ui.TitleBlock
+import com.iwankurnia.gallery.core.ui.TitleSpace
 import com.iwankurnia.gallery.core.ui.parallaxTitle
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -68,7 +70,9 @@ fun SettingsScreen(nav: NavController) {
             // Back and the title drift and fade together as one block.
             Column(Modifier.parallaxTitle(scroll), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 BackButton({ nav.popBackStack() })
-                Text("Settings", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                TitleBlock(Modifier.padding(horizontal = 8.dp), after = TitleSpace.CONTENT_GAP - 20.dp) { // column gap 10 + group label 10
+                    Text("Settings", style = MaterialTheme.typography.headlineLarge)
+                }
             }
 
             GroupLabel("Look")

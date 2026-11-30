@@ -90,6 +90,8 @@ import androidx.navigation.NavController
 import com.iwankurnia.gallery.appContainer
 import com.iwankurnia.gallery.core.data.MediaFilters
 import com.iwankurnia.gallery.core.data.VIEWER_LAST_ID
+import com.iwankurnia.gallery.core.ui.TitleBlock
+import com.iwankurnia.gallery.core.ui.TitleSpace
 import com.iwankurnia.gallery.core.ui.parallaxTitle
 import com.iwankurnia.gallery.core.model.MediaItem
 import com.iwankurnia.gallery.core.model.MediaSource
@@ -487,10 +489,11 @@ private fun LibraryTitle(
     sortButton: (@Composable () -> Unit)? = null,
 ) {
     Row(
-        modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 28.dp, bottom = 16.dp),
+        // Buttons beside the title: the space goes under the whole row (grid spacing 2), so they stay level with it.
+        modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, bottom = TitleSpace.CONTENT_GAP - 2.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        TitleBlock(Modifier.weight(1f), after = 0.dp) {
             Text(
                 "Library",
                 style = MaterialTheme.typography.headlineLarge,
@@ -503,7 +506,7 @@ private fun LibraryTitle(
                     onClick = {},
                 ),
             )
-            Text(counts, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(counts, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             sortButton?.invoke()

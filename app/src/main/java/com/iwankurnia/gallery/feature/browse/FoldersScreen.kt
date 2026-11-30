@@ -35,6 +35,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.iwankurnia.gallery.core.ui.TitleBlock
+import com.iwankurnia.gallery.core.ui.TitleSpace
 import com.iwankurnia.gallery.core.ui.parallaxTitle
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
@@ -106,11 +108,11 @@ fun FoldersScreen(nav: NavController) {
             item(key = "head", span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.parallaxTitle(grid, 0)) {
                     Box { BackButton({ nav.popBackStack() }) }
-                    Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 16.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TitleBlock(Modifier.padding(horizontal = 8.dp), after = TitleSpace.CONTENT_GAP - 8.dp) { // grid spacing 8
                         Text("Device folders", style = MaterialTheme.typography.headlineLarge)
                         Text(
                             "The real folders on this phone. Other apps and file managers see these too.",
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }

@@ -59,6 +59,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.iwankurnia.gallery.core.ui.TitleBlock
+import com.iwankurnia.gallery.core.ui.TitleSpace
 import com.iwankurnia.gallery.core.ui.parallaxTitle
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -159,10 +161,10 @@ fun SearchScreen(nav: NavController) {
             val scroll = rememberScrollState()
             Column(
                 Modifier.fillMaxSize().verticalScroll(scroll)
-                    .padding(top = statusTop + 28.dp, bottom = navBottom + 120.dp),
+                    .padding(top = statusTop, bottom = navBottom + 120.dp),
                 verticalArrangement = Arrangement.spacedBy(22.dp),
             ) {
-                Column(Modifier.parallaxTitle(scroll).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                TitleBlock(Modifier.parallaxTitle(scroll).padding(horizontal = 20.dp), after = TitleSpace.CONTENT_GAP - 22.dp) { // column gap 22
                     Text("Search", style = MaterialTheme.typography.headlineLarge)
                     Text(
                         "Places, file names, folders, dates, colours and types.",

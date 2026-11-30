@@ -18,6 +18,14 @@ internal object FilesContract {
 
     const val PATH_ITEMS = "items"
 
+    /**
+     * items/<id>/thumb: the item's thumbnail, kept encrypted inside the vault by Files and handed
+     * over decrypted (JPEG, longest side [THUMB_PX], already upright). FileNotFoundException when
+     * there is none, or from a Files that doesn't keep thumbnails yet: then decode the item itself.
+     */
+    const val PATH_THUMB = "thumb"
+    const val THUMB_PX = 512
+
     // Columns of "items".
     const val COL_ID = "id"
     const val COL_NAME = "name"

@@ -1,5 +1,7 @@
 package com.iwankurnia.gallery.core.ui
 
+import android.annotation.SuppressLint
+import android.content.res.Resources
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
@@ -15,6 +17,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.DeviceFontFamilyName
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.iwankurnia.gallery.core.data.ThemeMode
@@ -59,17 +64,52 @@ private val ApricotLight = lightColorScheme(
     errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF410002),
 )
 
-/** Big, wide, heavy headlines in the Material 3 Expressive spirit; the system sans everywhere else. */
-private val GalleryTypography = Typography().run {
+/**
+ * The phone's own fonts (Google Sans on a Pixel, Samsung's font on a Galaxy), which Android
+ * publishes as the config_headlineFontFamily / config_bodyFontFamily strings. Compose's default is
+ * Roboto, not the phone's font. Where a phone names none (the AOSP emulator) it stays Roboto.
+ * Same as the Files app.
+ */
+object SystemFonts {
+    val headline: FontFamily by lazy { family("config_headlineFontFamily") }
+    val body: FontFamily by lazy { family("config_bodyFontFamily") }
+
+    private val weights = listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold, FontWeight.ExtraBold)
+
+    // One Font per weight: a family built from a single Typeface would draw every weight as regular.
+    @SuppressLint("DiscouragedApi")
+    private fun family(key: String): FontFamily = runCatching {
+        val res = Resources.getSystem()
+        val id = res.getIdentifier(key, "string", "android")
+        val name = if (id != 0) res.getString(id) else ""
+        if (name.isBlank()) FontFamily.Default
+        else FontFamily(weights.map { Font(DeviceFontFamilyName(name), weight = it) })
+    }.getOrDefault(FontFamily.Default)
+}
+
+/** Big, heavy headlines in the Material 3 Expressive spirit, all in the phone's own fonts. */
+private fun galleryTypography(headline: FontFamily, body: FontFamily) = Typography().run {
     copy(
-        displaySmall = displaySmall.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp),
-        headlineLarge = TextStyle(fontSize = 44.sp, lineHeight = 46.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp),
-        headlineMedium = TextStyle(fontSize = 32.sp, lineHeight = 36.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.6).sp),
-        headlineSmall = TextStyle(fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold),
-        titleLarge = titleLarge.copy(fontWeight = FontWeight.Bold),
-        titleMedium = titleMedium.copy(fontWeight = FontWeight.SemiBold),
+        displayLarge = displayLarge.copy(fontFamily = headline),
+        displayMedium = displayMedium.copy(fontFamily = headline),
+        displaySmall = displaySmall.copy(fontFamily = headline, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp),
+        // One UI sized page title; TitleBlock gives it the tall space above (see TitleSpace).
+        headlineLarge = TextStyle(fontFamily = headline, fontSize = 52.sp, lineHeight = 56.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp),
+        headlineMedium = TextStyle(fontFamily = headline, fontSize = 34.sp, lineHeight = 38.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.6).sp),
+        headlineSmall = TextStyle(fontFamily = headline, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold),
+        titleLarge = titleLarge.copy(fontFamily = headline, fontWeight = FontWeight.Bold),
+        titleMedium = titleMedium.copy(fontFamily = body, fontWeight = FontWeight.SemiBold),
+        titleSmall = titleSmall.copy(fontFamily = body),
+        bodyLarge = bodyLarge.copy(fontFamily = body),
+        bodyMedium = bodyMedium.copy(fontFamily = body),
+        bodySmall = bodySmall.copy(fontFamily = body),
+        labelLarge = labelLarge.copy(fontFamily = body),
+        labelMedium = labelMedium.copy(fontFamily = body),
+        labelSmall = labelSmall.copy(fontFamily = body),
     )
 }
+
+private val GalleryTypography by lazy { galleryTypography(SystemFonts.headline, SystemFonts.body) }
 
 /** True when the current scheme is dark; screens use it for scrims and status-bar icons. */
 val LocalIsDark = staticCompositionLocalOf { true }

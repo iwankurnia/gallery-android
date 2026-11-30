@@ -37,6 +37,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.iwankurnia.gallery.core.ui.TitleBlock
+import com.iwankurnia.gallery.core.ui.TitleSpace
 import com.iwankurnia.gallery.core.ui.parallaxTitle
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.ui.platform.LocalContext
@@ -97,8 +99,8 @@ internal fun TrashContent(nav: NavController) {
                 modifier = Modifier.fillMaxSize(),
                 header = {
                     item(key = "header", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
-                        Column(Modifier.parallaxTitle(grid, 0).padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Trash", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                        TitleBlock(Modifier.parallaxTitle(grid, 0).padding(horizontal = 8.dp), after = TitleSpace.CONTENT_GAP - 3.dp) { // grid spacing 3
+                            Text("Trash", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onSurface)
                             Text(
                                 if (list.isEmpty()) "Things you delete stay here for 30 days, then are deleted for good." else "$countText Each is deleted for good 30 days after you moved it here.",
                                 style = MaterialTheme.typography.bodyLarge,

@@ -1,9 +1,15 @@
 package com.iwankurnia.gallery.core.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.em
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,9 +45,20 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -176,13 +193,102 @@ fun FloatingPill(modifier: Modifier = Modifier, content: @Composable RowScope.()
     }
 }
 
-/** Big Expressive page title with an optional line under it. */
+/**
+ * One UI style page header: the big title sits low in a tall block with empty space above it, which
+ * the title parallax then scrolls away. The page's content (not counting the title) starts at
+ * [CONTENT_AT] of the window height, whatever sits above the title. Same values as the Files app
+ * (his pick, 2026-11-30: "make it 35%"; left-aligned, no centring).
+ */
+object TitleSpace {
+    /** Where the page's content starts, as a share of the window's height. */
+    const val CONTENT_AT = 0.35f
+
+    /** The title block is never shorter than this (small windows, landscape). */
+    val MIN = 96.dp
+
+    /** Between the title and the line under it. */
+    val GAP = 8.dp
+
+    /** Space under the title block, outside it (Files: AFTER plus its usual 16 dp gap). */
+    val AFTER = 16.dp
+
+    /**
+     * From the bottom of the title block to the page's content: room before AND after the title.
+     * Each page passes `after = CONTENT_GAP - <the gap its layout already adds>`, so all match.
+     */
+    val CONTENT_GAP = 32.dp
+
+    /** Where a title's top is taken to be until it has been measured once (under the status bar). */
+    val FALLBACK_TOP = 88.dp
+}
+
+/**
+ * The tall block a page's big title and its subtitle go in (see [TitleSpace]), with [after] of
+ * space under it. Buttons above the title stay outside it, above. A row that puts buttons beside
+ * the title passes after = 0.dp and adds the space under the whole row, so the buttons stay level
+ * with the title text.
+ *
+ * The block measures its own top once (at rest, before any scrolling) and grows until the content,
+ * [TitleSpace.CONTENT_GAP] below it, starts at [TitleSpace.CONTENT_AT] of the window.
+ */
+@Composable
+fun TitleBlock(modifier: Modifier = Modifier, after: Dp = TitleSpace.AFTER, content: @Composable ColumnScope.() -> Unit) {
+    val density = LocalDensity.current
+    val windowPx = LocalWindowInfo.current.containerSize.height
+    val statusPx = WindowInsets.statusBars.getTop(density)
+    // Saveable, so a grid that drops the title off screen and brings it back keeps the first value.
+    var measuredTop by rememberSaveable(windowPx) { mutableStateOf(-1f) }
+    val top = if (measuredTop >= 0f) measuredTop else statusPx + with(density) { TitleSpace.FALLBACK_TOP.toPx() }
+    val minHeight = with(density) { (windowPx * TitleSpace.CONTENT_AT - top).toDp() } - TitleSpace.CONTENT_GAP
+    Column(
+        modifier
+            .padding(bottom = after)
+            .onGloballyPositioned { c ->
+                if (measuredTop < 0f) {
+                    // A page opens with a scale-in about the window's centre (AppNavHost), so the
+                    // first frame sees the title out of place. The block's own height gives the
+                    // scale, and undoing it gives the resting top.
+                    val h = c.size.height.toFloat()
+                    val y0 = c.localToWindow(Offset.Zero).y
+                    val s = if (h > 0f) (c.localToWindow(Offset(0f, h)).y - y0) / h else 1f
+                    val mid = windowPx / 2f
+                    val y = if (s in 0.5f..1.5f) mid + (y0 - mid) / s else y0
+                    // Only at rest: a title above the status bar has already been scrolled.
+                    if (y >= statusPx - 1f) measuredTop = y
+                }
+            }
+            .heightIn(min = minHeight.coerceAtLeast(TitleSpace.MIN)),
+        verticalArrangement = Arrangement.spacedBy(TitleSpace.GAP, Alignment.Bottom),
+        content = content,
+    )
+}
+
+/**
+ * A big page title whose text comes from the user (album and folder names). It shrinks to fit
+ * rather than breaking a word in the middle: a one-word name stays on one line, longer names get
+ * up to two.
+ */
+@Composable
+fun PageTitle(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurface) {
+    val style = MaterialTheme.typography.headlineLarge
+    BasicText(
+        text,
+        modifier = modifier,
+        // Line height follows the shrunk size, so two shrunk lines don't sit far apart.
+        style = style.copy(color = color, lineHeight = (style.lineHeight.value / style.fontSize.value).em),
+        maxLines = if (text.trim().contains(' ')) 2 else 1,
+        overflow = TextOverflow.Ellipsis,
+        autoSize = TextAutoSize.StepBased(minFontSize = 28.sp, maxFontSize = style.fontSize, stepSize = 2.sp),
+    )
+}
+
+/** Big Expressive page title with an optional line under it, in the tall One UI header. */
 @Composable
 fun ScreenTitle(title: String, subtitle: String? = null, modifier: Modifier = Modifier) {
-    Column(modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    TitleBlock(modifier.padding(horizontal = 8.dp)) {
         Text(title, style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onSurface)
         if (subtitle != null) {
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(subtitle, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

@@ -33,6 +33,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.iwankurnia.gallery.core.ui.PageTitle
+import com.iwankurnia.gallery.core.ui.TitleBlock
+import com.iwankurnia.gallery.core.ui.TitleSpace
 import com.iwankurnia.gallery.core.ui.formatCount
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -226,9 +229,9 @@ fun MediaListScreen(nav: NavController, source: MediaSource, title: String, subt
                             }
                         }
                     }
-                    Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(shownTitle, style = MaterialTheme.typography.headlineLarge)
-                        Text(shownSubtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TitleBlock(Modifier.padding(horizontal = 8.dp), after = TitleSpace.CONTENT_GAP - 18.dp) { // grid 2 + actions row 16
+                        PageTitle(shownTitle)
+                        Text(shownSubtitle, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

@@ -55,6 +55,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.iwankurnia.gallery.core.ui.TitleBlock
+import com.iwankurnia.gallery.core.ui.TitleSpace
 import com.iwankurnia.gallery.core.ui.parallaxTitle
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.ui.draw.clip
@@ -618,9 +620,9 @@ private fun UnlockedVault(
                     if (selecting) {
                         SelectHeader(count, "Select", "Tap, or drag across to select many", Modifier.parallaxTitle(grid, 0).padding(bottom = 10.dp))
                     } else {
-                        Column(Modifier.parallaxTitle(grid, 0).padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Hidden", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = scheme.onSurface)
-                            Text("${SelectionLogic.items(entries.size)} · locks when you leave Gallery", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                        TitleBlock(Modifier.parallaxTitle(grid, 0).padding(horizontal = 8.dp), after = TitleSpace.CONTENT_GAP - 2.dp) { // grid spacing 2
+                            Text("Hidden", style = MaterialTheme.typography.headlineLarge, color = scheme.onSurface)
+                            Text("${SelectionLogic.items(entries.size)} · locks when you leave Gallery", style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant)
                         }
                     }
                 }

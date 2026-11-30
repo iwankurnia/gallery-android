@@ -384,6 +384,41 @@ class FilesVaultClient(context: Context) : HiddenVault {
         null
     }
 
+    /**
+     * The item's thumbnail as Files keeps it in the vault (items/<id>/thumb), sampled for a grid tile
+     * of [target] px. Null when Files has none for it, is locked, or predates stored thumbnails.
+     */
+    private fun storedThumbnail(item: FilesItem, target: Int): Bitmap? {
+        val pfd = try {
+            val client = resolver.acquireUnstableContentProviderClient(FilesContract.AUTHORITY) ?: return null
+            try {
+                client.openFile(itemUri(item.id).buildUpon().appendPath(FilesContract.PATH_THUMB).build(), "r")
+            } finally {
+                client.close()
+            }
+        } catch (e: Exception) {
+            // FileNotFoundException: no stored thumbnail (or an older Files): decode the item instead.
+            null
+        } ?: return null
+        return try {
+            // Read in full: a thumbnail is small, and Files may hand it over as a pipe (not seekable).
+            val bytes = ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes() }
+            if (bytes.isEmpty()) return null
+            Log.d(TAG, "Stored thumbnail for ${item.id}: ${bytes.size} bytes")
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+                var sample = 1
+                while (minOf(info.size.width, info.size.height) / (sample * 2) >= target) sample *= 2
+                decoder.setTargetSampleSize(sample)
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Couldn't read a stored vault thumbnail: ${e.message}")
+            null
+        } finally {
+            runCatching { pfd.close() }
+        }
+    }
+
     // ---- lock and unlock --------------------------------------------------------------------
 
     private suspend fun readState(): Boolean? = withContext(Dispatchers.IO) {
@@ -625,7 +660,9 @@ class FilesVaultClient(context: Context) : HiddenVault {
     suspend fun thumbnail(item: FilesItem, sizePx: Int = 360): Bitmap? {
         cachedThumbnail(item)?.let { return it }
         if (!_unlocked.value) return null
-        val bmp = decodePermit(item) { withContext(Dispatchers.IO) { decode(item, sizePx, crop = true) } }
+        // The thumbnail Files keeps (encrypted) in the vault first: a few KB instead of the whole item.
+        val bmp = decodeLimit.withPermit { withContext(Dispatchers.IO) { storedThumbnail(item, sizePx) } }
+            ?: decodePermit(item) { withContext(Dispatchers.IO) { decode(item, sizePx, crop = true) } }
         if (bmp != null && _unlocked.value) thumbs.put(item.id, bmp)
         return bmp
     }
