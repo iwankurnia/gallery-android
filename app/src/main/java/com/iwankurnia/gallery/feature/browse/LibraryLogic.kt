@@ -18,8 +18,12 @@ import kotlin.math.roundToInt
  */
 
 /** The four Library views, densest last. */
-enum class Zoom(val label: String, val columns: Int) {
-    YEARS("Years", 1), MONTHS("Months", 2), DAYS("Days", 3), ALL("All", 5);
+enum class Zoom(val label: String, val columns: Int, val columnLevels: List<Int>) {
+    // Pinching changes the column count inside a view (biggest tiles first); the bar switches views.
+    YEARS("Years", 1, listOf(1, 2)),
+    MONTHS("Months", 2, listOf(1, 2, 3)),
+    DAYS("Days", 3, listOf(2, 3, 4, 5)),
+    ALL("All", 5, listOf(2, 3, 4, 5, 7, 9));
 
     /** Pinch out (spread): bigger tiles. Pinch in: more tiles. Stops at the ends. */
     fun bigger(): Zoom = entries[(ordinal - 1).coerceAtLeast(0)]

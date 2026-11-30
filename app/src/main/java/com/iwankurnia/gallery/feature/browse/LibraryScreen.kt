@@ -120,7 +120,8 @@ internal data class MonthHeaderCell(val monthKey: Long, val title: String, val t
     override val type: String get() = "monthHeader"
 }
 
-internal data class LeadCell(val epochDay: Long, val items: List<MediaItem>, val roundBottom: Boolean, override val date: Long) : LibCell {
+/** A day's first photos: one 2x2 tile, then two rows of small ones filling the other columns. */
+internal data class LeadCell(val epochDay: Long, val items: List<MediaItem>, val roundBottom: Boolean, val columns: Int, override val date: Long) : LibCell {
     override val key: Any get() = "l$epochDay"
     override val type: String get() = "lead"
 }
@@ -130,51 +131,56 @@ internal data class TileCell(val item: MediaItem, val corners: Corners, override
     override val type: String get() = "tile"
 }
 
-internal data class YearCell(val year: Int, val cover: MediaItem, val count: Int, override val date: Long) : LibCell {
+internal data class YearCell(val year: Int, val cover: MediaItem, val count: Int, val compact: Boolean, override val date: Long) : LibCell {
     override val key: Any get() = "y$year"
     override val type: String get() = "year"
 }
 
-private const val MONTH_SAMPLE = 6
+/** Rows of sample photos a month shows (times its column count). */
+private const val MONTH_ROWS = 3
+
+/** Photos in a day's lead block at [columns] wide, or 0 when the view is too narrow for one. */
+internal fun leadSize(columns: Int): Int = if (columns >= 3) 1 + 2 * (columns - 2) else 0
 
 /** Everything a view needs, built together so the grid never shows cells with the wrong column count. */
-internal data class LibraryLayout(val zoom: Zoom, val sort: SortBy, val natural: Boolean, val cells: List<LibCell>)
+internal data class LibraryLayout(val zoom: Zoom, val columns: Int, val sort: SortBy, val natural: Boolean, val cells: List<LibCell>)
 
-internal fun buildLibrary(media: List<MediaItem>, zoom: Zoom, sort: SortBy, natural: Boolean, zone: ZoneId, today: LocalDate): LibraryLayout {
+internal fun buildLibrary(media: List<MediaItem>, zoom: Zoom, columns: Int, sort: SortBy, natural: Boolean, zone: ZoneId, today: LocalDate): LibraryLayout {
     val cells = ArrayList<LibCell>(media.size + media.size / 4)
     when (zoom) {
         Zoom.ALL -> {
             val sorted = if (sort == SortBy.DATE_TAKEN && natural) media else MediaFilters.sort(media, sort, isDescending(sort, natural))
             val n = sorted.size
             sorted.forEachIndexed { i, m ->
-                cells += TileCell(m, cornersFor(i, n, 5), if (sort == SortBy.DATE_ADDED) m.dateAdded else m.dateTaken)
+                cells += TileCell(m, cornersFor(i, n, columns), if (sort == SortBy.DATE_ADDED) m.dateAdded else m.dateTaken)
             }
         }
         Zoom.DAYS -> for (g in groupByDay(media, zone) { it.dateTaken }) {
             val date = g.items.first().dateTaken
             cells += DayHeaderCell(g.key, dayTitle(LocalDate.ofEpochDay(g.key), today), g.items, date)
+            val leadN = leadSize(columns)
+            val lead = leadN > 0 && g.items.size >= leadN
             val rest: List<MediaItem>
-            if (g.items.size >= 3) {
-                rest = g.items.subList(3, g.items.size)
-                cells += LeadCell(g.key, g.items.subList(0, 3), rest.isEmpty(), date)
+            if (lead) {
+                rest = g.items.subList(leadN, g.items.size)
+                cells += LeadCell(g.key, g.items.subList(0, leadN), rest.isEmpty(), columns, date)
             } else {
                 rest = g.items
             }
-            val lead = g.items.size >= 3
-            rest.forEachIndexed { i, m -> cells += TileCell(m, cornersFor(i, rest.size, 3, roundTop = !lead), m.dateTaken) }
+            rest.forEachIndexed { i, m -> cells += TileCell(m, cornersFor(i, rest.size, columns, roundTop = !lead), m.dateTaken) }
         }
         Zoom.MONTHS -> for (g in groupByMonth(media, zone) { it.dateTaken }) {
-            val shown = sampleEvenly(g.items, MONTH_SAMPLE)
+            val shown = sampleEvenly(g.items, MONTH_ROWS * columns)
             cells += MonthHeaderCell(g.key, monthTitle(monthKeyToYearMonth(g.key), today), g.items.size, shown.size, g.items.first().dateTaken)
-            shown.forEachIndexed { i, m -> cells += TileCell(m, cornersFor(i, shown.size, 2), m.dateTaken) }
+            shown.forEachIndexed { i, m -> cells += TileCell(m, cornersFor(i, shown.size, columns), m.dateTaken) }
         }
         Zoom.YEARS -> for (g in groupByYear(media, zone) { it.dateTaken }) {
             // Cover: the newest photo that isn't a screenshot, else the newest item.
             val cover = g.items.firstOrNull { !it.isScreenshot && !it.isVideo } ?: g.items.first()
-            cells += YearCell(g.key.toInt(), cover, g.items.size, g.items.first().dateTaken)
+            cells += YearCell(g.key.toInt(), cover, g.items.size, compact = columns > 1, g.items.first().dateTaken)
         }
     }
-    return LibraryLayout(zoom, sort, natural, cells)
+    return LibraryLayout(zoom, columns, sort, natural, cells)
 }
 
 /** End of [year] in epoch ms, for anchoring a jump. */
@@ -204,10 +210,12 @@ fun LibraryScreen(nav: NavController, startZoom: String) {
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
     // The photo under the fingers when a pinch began.
     val pinchAnchor = remember { arrayOfNulls<Anchor>(1) }
+    // Each view keeps its own column count, chosen by pinching (remembered for this app session).
+    var columns by remember(zoom) { mutableIntStateOf(SessionColumns.get("library-${zoom.name}", zoom.columns)) }
 
-    val layout by produceState<LibraryLayout?>(null, media, zoom, sort, natural) {
+    val layout by produceState<LibraryLayout?>(null, media, zoom, columns, sort, natural) {
         val list = media ?: return@produceState
-        value = withContext(Dispatchers.Default) { buildLibrary(list, zoom, sort, natural, zone, LocalDate.now(zone)) }
+        value = withContext(Dispatchers.Default) { buildLibrary(list, zoom, columns, sort, natural, zone, LocalDate.now(zone)) }
     }
     val top = topItems(layout)
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -242,7 +250,7 @@ fun LibraryScreen(nav: NavController, startZoom: String) {
     }
     LaunchedEffect(layout) {
         val l = layout ?: return@LaunchedEffect
-        if (l.zoom != zoom) return@LaunchedEffect
+        if (l.zoom != zoom || l.columns != columns) return@LaunchedEffect
         val a = anchor
         anchor = null
         if (a != null) {
@@ -285,8 +293,6 @@ fun LibraryScreen(nav: NavController, startZoom: String) {
     val all = remember { allSource.encode() }
     val open: (MediaItem) -> Unit = { nav.navigate(ViewerRoute(all, it.id)) }
     val select: () -> Unit = { nav.navigate(SelectRoute(all)) }
-    // The bar follows a pinch in progress.
-    val shownZoom = if (pinch.active) Zoom.entries[pinchStep(zoom.ordinal, pinch.raw, Zoom.entries.size)] else zoom
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         Box(
@@ -295,15 +301,19 @@ fun LibraryScreen(nav: NavController, startZoom: String) {
                 .previewBlur(preview)
                 .onSizeChanged { boxSize = it }
                 .pinchGestures(
+                    // Pinch changes how many columns this view shows; it never switches view.
                     onStart = { focal -> pinch.begin(focal, boxSize); pinchAnchor[0] = anchorAt(focal) },
-                    onScale = { s -> pinch.update(s, pinchVisualScale(zoom.ordinal, Zoom.entries.size, s)) },
+                    onScale = { s -> pinch.update(s, pinchVisualScale(columnLevel(columns, zoom.columnLevels), zoom.columnLevels.size, s)) },
                     onEnd = { s ->
-                        val target = Zoom.entries[pinchStep(zoom.ordinal, s, Zoom.entries.size)]
+                        val levels = zoom.columnLevels
+                        val target = levels[pinchStep(columnLevel(columns, levels), s, levels.size)]
                         val visual = pinch.scale
                         pinch.end()
-                        if (target != zoom) {
-                            pinch.pendingStart = settleStartScale(visual, zoom.columns, target.columns)
-                            switchTo(target, pinchAnchor[0] ?: firstVisibleAnchor())
+                        if (target != columns) {
+                            pinch.pendingStart = settleStartScale(visual, columns, target)
+                            anchor = pinchAnchor[0] ?: firstVisibleAnchor()
+                            SessionColumns.set("library-${zoom.name}", target)
+                            columns = target
                         } else {
                             pinch.settle()
                         }
@@ -311,14 +321,14 @@ fun LibraryScreen(nav: NavController, startZoom: String) {
                 ),
         ) {
             val l = layout
-            val cols = l?.zoom?.columns ?: zoom.columns
+            val cols = l?.columns ?: columns
             LazyVerticalGrid(
                 columns = GridCells.Fixed(cols),
                 state = grid,
                 modifier = Modifier.fillMaxSize().pinchScale(pinch),
                 // In All the sort bar is pinned under the status bar, so the grid starts below it.
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = statusTop + 12.dp + if (l?.zoom == Zoom.ALL) 60.dp else 0.dp, bottom = navBottom + 124.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (l?.zoom == Zoom.YEARS) 10.dp else 2.dp),
                 verticalArrangement = Arrangement.spacedBy(if (l?.zoom == Zoom.YEARS) 10.dp else 2.dp),
             ) {
                 item(key = "title", span = { GridItemSpan(maxLineSpan) }, contentType = "title") {
@@ -334,11 +344,11 @@ fun LibraryScreen(nav: NavController, startZoom: String) {
                         l.cells,
                         key = { it.key },
                         contentType = { it.type },
-                        span = { if (it is TileCell) GridItemSpan(1) else GridItemSpan(maxLineSpan) },
+                        span = { if (it is TileCell || it is YearCell) GridItemSpan(1) else GridItemSpan(maxLineSpan) },
                     ) { cell ->
                         when (cell) {
                             is TileCell -> {
-                                val px = if (l.zoom == Zoom.ALL) 256 else if (l.zoom == Zoom.MONTHS) 512 else 384
+                                val px = thumbPx(l.columns)
                                 PhotoTile(
                                     cell.item, cell.corners.shape(), sizePx = px,
                                     onClick = { open(cell.item) }, onLongPress = preview.longPress(cell.item, allSource, px),
@@ -390,7 +400,7 @@ fun LibraryScreen(nav: NavController, startZoom: String) {
             }
             BottomScrim(Modifier.align(Alignment.BottomCenter), height = 150 + navBottom.value.roundToInt())
             LibraryBar(
-                selection = BarSelection.Library(shownZoom),
+                selection = BarSelection.Library(zoom),
                 onCollections = { nav.navigate(CollectionsRoute) { launchSingleTop = true } },
                 // Tapping the current view again scrolls to the top.
                 onZoom = { z -> if (z == zoom) scope.launch { grid.animateScrollToItem(0) } else switchTo(z) },
@@ -400,6 +410,14 @@ fun LibraryScreen(nav: NavController, startZoom: String) {
         }
         PhotoPreviewOverlay(preview, nav)
     }
+}
+
+/** Decode size for a tile at [columns] wide (384 matches the viewer's placeholder key). */
+private fun thumbPx(columns: Int): Int = when {
+    columns >= 5 -> 256
+    columns >= 3 -> 384
+    columns == 2 -> 512
+    else -> 768
 }
 
 private fun scrollLabel(cell: LibCell, l: LibraryLayout, zone: ZoneId): String = when {
@@ -499,18 +517,24 @@ private fun MonthHeader(cell: MonthHeaderCell, onSeeAll: () -> Unit) {
 private fun LeadBlock(cell: LeadCell, open: (MediaItem) -> Unit, longPress: (MediaItem, Int) -> ((Rect) -> Unit)) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val gap = 2.dp
-        val unit = (maxWidth - gap * 2) / 3
+        val cols = cell.columns
+        val unit = (maxWidth - gap * (cols - 1)) / cols
+        val smallPx = thumbPx(cols)
         Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
             val big = cell.items[0]
             PhotoTile(
                 big, Corners(true, false, false, cell.roundBottom).shape(), Modifier.size(unit * 2 + gap), sizePx = 768,
                 onClick = { open(big) }, onLongPress = longPress(big, 768),
             )
-            Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-                val a = cell.items[1]
-                val b = cell.items[2]
-                PhotoTile(a, Corners(false, true, false, false).shape(), Modifier.size(unit), onClick = { open(a) }, onLongPress = longPress(a, 384))
-                PhotoTile(b, Corners(false, false, cell.roundBottom, false).shape(), Modifier.size(unit), onClick = { open(b) }, onLongPress = longPress(b, 384))
+            // The other columns, two small photos each; the outer corners round off the block.
+            for (c in 0 until cols - 2) {
+                val last = c == cols - 3
+                Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                    val a = cell.items[1 + c * 2]
+                    val b = cell.items[2 + c * 2]
+                    PhotoTile(a, Corners(false, last, false, false).shape(), Modifier.size(unit), sizePx = smallPx, onClick = { open(a) }, onLongPress = longPress(a, smallPx))
+                    PhotoTile(b, Corners(false, false, last && cell.roundBottom, false).shape(), Modifier.size(unit), sizePx = smallPx, onClick = { open(b) }, onLongPress = longPress(b, smallPx))
+                }
             }
         }
     }
@@ -532,8 +556,8 @@ private fun YearCard(cell: YearCell, onClick: () -> Unit, onLongPress: (Rect) ->
         MediaThumb(cell.cover, Modifier.fillMaxSize(), shape = RoundedCornerShape(24.dp), showBadges = false, sizePx = 1024)
         // Legibility scrim over photo content (photo-relative, so fixed black is intended).
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.6f))))
-        Column(Modifier.align(Alignment.BottomStart).padding(20.dp)) {
-            Text(cell.year.toString(), style = MaterialTheme.typography.displaySmall, color = Color.White)
+        Column(Modifier.align(Alignment.BottomStart).padding(if (cell.compact) 14.dp else 20.dp)) {
+            Text(cell.year.toString(), style = if (cell.compact) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.displaySmall, color = Color.White)
             Text(plural(cell.count, "item"), style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.85f))
         }
     }

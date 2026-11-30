@@ -53,7 +53,7 @@ internal data class ViewerColours(
     /** Text and icons straight over the photo. */
     val content: Color,
     val contentSoft: Color,
-    /** Round buttons straight over the photo. */
+    /** Round buttons and the title pill straight over the photo. */
     val circle: Color,
     /** The floating toolbar pill. */
     val pill: Color,
@@ -101,7 +101,9 @@ internal fun rememberViewerColours(tone: PhotoTone?): ViewerColours {
         scrim = scheme.surface,
         content = scheme.onSurface,
         contentSoft = scheme.onSurface.copy(alpha = 0.78f),
-        circle = scheme.surface.copy(alpha = if (dark) 0.42f else 0.62f),
+        // The bottom toolbar's tone: firm enough to read over busy photos (screenshots, text) and
+        // still visible over the plain background around a letterboxed photo.
+        circle = scheme.surfaceContainerHigh.copy(alpha = 0.9f),
         pill = pill,
         onPill = onPill,
         accent = accent,

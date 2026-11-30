@@ -15,6 +15,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -152,9 +155,15 @@ internal fun HiddenViewer(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     ShadeButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back to Hidden", onClose)
-                    Column(Modifier.weight(1f)) {
-                        Text(formatWhen(current.shownDate), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Text("Hidden · encrypted by Files on this phone", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    // Date in a pill of its own, so it reads over any photo (as in the main viewer).
+                    Box(Modifier.weight(1f)) {
+                        Column(
+                            Modifier.heightIn(min = 48.dp).background(shade(), RoundedCornerShape(percent = 50)).padding(horizontal = 18.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Text(formatWhen(current.shownDate), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Text("Hidden · encrypted by Files on this phone", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                     Box {
                         ShadeButton(Icons.Rounded.MoreVert, "More options") { menu = true }
@@ -282,9 +291,13 @@ private fun ShadeButton(icon: ImageVector, description: String, onClick: () -> U
     IconButton(
         onClick = onClick,
         modifier = Modifier.size(48.dp),
-        colors = IconButtonDefaults.iconButtonColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f), contentColor = MaterialTheme.colorScheme.onSurface),
+        colors = IconButtonDefaults.iconButtonColors(containerColor = shade(), contentColor = MaterialTheme.colorScheme.onSurface),
     ) { Icon(icon, description) }
 }
+
+/** Behind the round buttons and the title pill: the main viewer's tone, firm enough over busy photos. */
+@Composable
+private fun shade(): Color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)
 
 @Composable
 private fun PillIcon(icon: ImageVector, description: String, tint: Color = MaterialTheme.colorScheme.onSurface, onClick: () -> Unit) {

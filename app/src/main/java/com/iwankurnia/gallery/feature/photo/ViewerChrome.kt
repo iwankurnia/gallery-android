@@ -18,6 +18,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -94,15 +95,9 @@ internal fun ViewerTopBar(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             CircleButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack, colours.circle, colours.content)
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = colours.content, maxLines = 1)
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colours.contentSoft,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            // Date and place in a pill of their own, so they read over any photo.
+            Box(Modifier.weight(1f)) {
+                TitlePill(title, subtitle, colours)
             }
             Box {
                 CircleButton(Icons.Rounded.MoreVert, "More options", { onMenu(!menuOpen) }, colours.circle, colours.content)
@@ -114,6 +109,23 @@ internal fun ViewerTopBar(
                     offset = DpOffset(0.dp, 8.dp),
                 ) { menu() }
             }
+        }
+    }
+}
+
+/** Two lines (title, subtitle) in a pill the size of its text, in the round buttons' colour. */
+@Composable
+internal fun TitlePill(title: String, subtitle: String?, colours: ViewerColours, modifier: Modifier = Modifier) {
+    Column(
+        modifier
+            .heightIn(min = 48.dp)
+            .background(colours.circle, RoundedCornerShape(percent = 50))
+            .padding(horizontal = 18.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = colours.content, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (!subtitle.isNullOrEmpty()) {
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colours.contentSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

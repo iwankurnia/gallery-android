@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -116,10 +115,8 @@ fun CollectionsScreen(nav: NavController) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item(key = "head", span = { GridItemSpan(maxLineSpan) }) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LatestStrip(list.take(6))
-                    Text("Collections", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(horizontal = 8.dp))
-                }
+                // Its own page, not a continuation of the Library, so no strip of recent photos above the title.
+                Text("Collections", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 28.dp))
             }
             item(key = "tiles", span = { GridItemSpan(maxLineSpan) }) {
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -210,22 +207,6 @@ fun CollectionsScreen(nav: NavController) {
 /** Opens a device folder as a list. */
 internal fun NavController.openBucket(b: Bucket) {
     navigate(MediaSource.InBucket(b.id, b.name).route(b.name, b.relativePath.trimEnd('/')))
-}
-
-/** Small faded strip of the newest photos above the title. */
-@Composable
-private fun LatestStrip(items: List<MediaItem>) {
-    Row(Modifier.fillMaxWidth().alpha(0.55f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        repeat(6) { i ->
-            val shape = RoundedCornerShape(bottomStart = if (i == 0) 20.dp else 2.dp, bottomEnd = if (i == 5) 20.dp else 2.dp, topStart = 2.dp, topEnd = 2.dp)
-            val item = items.getOrNull(i)
-            if (item != null) {
-                MediaThumb(item, Modifier.weight(1f).aspectRatio(1f), shape = shape, showBadges = false, sizePx = 192)
-            } else {
-                Box(Modifier.weight(1f).aspectRatio(1f).background(MaterialTheme.colorScheme.surfaceContainerHigh, shape))
-            }
-        }
-    }
 }
 
 @Composable
