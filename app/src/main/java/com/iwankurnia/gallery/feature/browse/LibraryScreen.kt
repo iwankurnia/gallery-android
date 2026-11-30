@@ -7,7 +7,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,11 +33,23 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.shadow
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -61,7 +72,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -205,7 +215,8 @@ private fun endOfYear(year: Int, zone: ZoneId): Long = LocalDate.of(year, 12, 31
 /** Where to land after the view changes: a photo (kept under the finger at [y]) or a moment in time. */
 internal data class Anchor(val itemId: Long? = null, val date: Long? = null, val y: Float? = null)
 
-private fun topItems(l: LibraryLayout?): Int = if (l?.zoom == Zoom.ALL) 2 else 1 // title row (+ sort bar)
+@Suppress("UNUSED_PARAMETER")
+private fun topItems(l: LibraryLayout?): Int = 1 // the title row (sorting lives in its button)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -347,7 +358,7 @@ fun LibraryScreen(nav: NavController, startZoom: String) {
                 state = grid,
                 modifier = Modifier.fillMaxSize(),
                 // In All the sort bar is pinned under the status bar, so the grid starts below it.
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = statusTop + 12.dp + if (l?.zoom == Zoom.ALL) 60.dp else 0.dp, bottom = navBottom + 124.dp),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = statusTop + 12.dp, bottom = navBottom + 124.dp),
                 horizontalArrangement = Arrangement.spacedBy(if (l?.zoom == Zoom.YEARS) 10.dp else 2.dp),
                 verticalArrangement = Arrangement.spacedBy(if (l?.zoom == Zoom.YEARS) 10.dp else 2.dp),
             ) {
@@ -358,6 +369,10 @@ fun LibraryScreen(nav: NavController, startZoom: String) {
                         onHidden = { nav.navigate(HiddenRoute) },
                         onSelect = select,
                         onSettings = { nav.navigate(SettingsRoute) },
+                        // All can be sorted: one button beside Select opens the choices.
+                        sortButton = if (zoom == Zoom.ALL) {
+                            { SortButton(sort, natural, onSort = { if (it != sort) { sort = it; natural = true } }, onDirection = { natural = it }) }
+                        } else null,
                     )
                 }
                 if (l != null) {
@@ -401,14 +416,26 @@ fun LibraryScreen(nav: NavController, startZoom: String) {
             }
 
             StatusBarScrim(Modifier.align(Alignment.TopCenter))
-            if (l?.zoom == Zoom.ALL) {
-                Box(
-                    Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = statusTop)
-                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))
-                        .padding(horizontal = 4.dp, vertical = 6.dp),
-                ) {
-                    SortBar(sort, natural, onSort = { if (it != sort) { sort = it; natural = true } }, onFlip = { natural = !natural })
-                }
+            // Days and Months: the section you're in floats in a pill at the top once its own header
+            // has scrolled away; the next header pushes it up, like a sticky header.
+            val floating by remember { derivedStateOf { floatingSection(grid, layout) } }
+            val gapPx = with(density) { 8.dp.toPx() }
+            val pillTopPx = with(density) { (statusTop + 8.dp).toPx() }
+            var pillHeightPx by remember { mutableIntStateOf(0) }
+            var shownSection by remember { mutableStateOf<LibCell?>(null) }
+            floating?.let { shownSection = it.header }
+            AnimatedVisibility(
+                visible = floating != null,
+                enter = fadeIn(tween(150)),
+                exit = fadeOut(tween(150)),
+                modifier = Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = statusTop + 8.dp)
+                    .graphicsLayer {
+                        val next = floating?.nextTopPx ?: return@graphicsLayer
+                        translationY = (next - gapPx - (pillTopPx + pillHeightPx)).coerceAtMost(0f)
+                    }
+                    .onSizeChanged { pillHeightPx = it.height },
+            ) {
+                shownSection?.let { SectionPill(it) }
             }
             if (l != null && l.cells.size > 60) {
                 FastScroller(
@@ -451,7 +478,14 @@ private fun scrollLabel(cell: LibCell, l: LibraryLayout, zone: ZoneId): String =
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LibraryTitle(counts: String, onHidden: () -> Unit, onSelect: () -> Unit, onSettings: () -> Unit, modifier: Modifier = Modifier) {
+private fun LibraryTitle(
+    counts: String,
+    onHidden: () -> Unit,
+    onSelect: () -> Unit,
+    onSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+    sortButton: (@Composable () -> Unit)? = null,
+) {
     Row(
         modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 28.dp, bottom = 16.dp),
         verticalAlignment = Alignment.Bottom,
@@ -472,35 +506,117 @@ private fun LibraryTitle(counts: String, onHidden: () -> Unit, onSelect: () -> U
             Text(counts, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            sortButton?.invoke()
             PillButton("Select", onSelect)
             RoundIconButton(Icons.Rounded.Settings, "Settings", onSettings)
         }
     }
 }
 
+/**
+ * All's sorting in one round button: a menu with what to sort by and which way round. The button
+ * turns tonal while the order isn't the usual newest-first by date taken.
+ */
 @Composable
-private fun SortBar(sort: SortBy, natural: Boolean, onSort: (SortBy) -> Unit, onFlip: () -> Unit) {
+private fun SortButton(sort: SortBy, natural: Boolean, onSort: (SortBy) -> Unit, onDirection: (Boolean) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val usual = sort == SortBy.DATE_TAKEN && natural
+    val scheme = MaterialTheme.colorScheme
+    Box {
+        IconButton(
+            onClick = { open = true },
+            modifier = Modifier.size(48.dp),
+            colors = IconButtonDefaults.iconButtonColors(
+                containerColor = if (usual) scheme.surfaceContainerHigh else scheme.secondaryContainer,
+                contentColor = if (usual) scheme.onSurface else scheme.onSecondaryContainer,
+            ),
+        ) {
+            Icon(Icons.AutoMirrored.Rounded.Sort, "Sort: ${sortLabel(sort)}, ${directionLabel(sort, natural).lowercase()}")
+        }
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = scheme.surfaceContainerHighest,
+        ) {
+            Text("Sort by", style = MaterialTheme.typography.labelLarge, color = scheme.primary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            SortBy.entries.forEach { s ->
+                SortMenuItem(sortLabel(s), checked = s == sort) { onSort(s); open = false }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            listOf(true, false).forEach { n ->
+                SortMenuItem(directionMenuLabel(sort, n), checked = n == natural) { onDirection(n); open = false }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SortMenuItem(label: String, checked: Boolean, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(label, fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal) },
+        trailingIcon = { if (checked) Icon(Icons.Rounded.Check, contentDescription = "Chosen", tint = MaterialTheme.colorScheme.primary) },
+        onClick = onClick,
+    )
+}
+
+/** "Newest first", "A to Z", "Largest first"… for the direction rows of the sort menu. */
+private fun directionMenuLabel(by: SortBy, natural: Boolean): String {
+    val l = directionLabel(by, natural)
+    return if (by == SortBy.NAME) l else "$l first"
+}
+
+/** The section header the top of the grid is in (once that header has scrolled away) and the next header's top on screen. */
+private class FloatingSection(val header: LibCell, val nextTopPx: Float?)
+
+private fun isSectionHeader(c: LibCell?): Boolean = c is DayHeaderCell || c is MonthHeaderCell
+
+private fun floatingSection(grid: LazyGridState, layout: LibraryLayout?): FloatingSection? {
+    val l = layout ?: return null
+    if (l.zoom != Zoom.DAYS && l.zoom != Zoom.MONTHS) return null
+    val info = grid.layoutInfo
+    val visible = info.visibleItemsInfo
+    val t = topItems(l)
+    // The first item still showing below the top content edge.
+    val first = visible.firstOrNull { it.offset.y + it.size.height > 0 } ?: return null
+    var h = first.index - t
+    if (h < 0) return null // the Library title is still on screen
+    while (h >= 0 && !isSectionHeader(l.cells.getOrNull(h))) h--
+    if (h < 0) return null
+    val headerItem = visible.firstOrNull { it.index == h + t }
+    // Its own header is still mostly visible: no pill yet.
+    if (headerItem != null && headerItem.offset.y + headerItem.size.height * 0.6f > 0) return null
+    val next = visible.firstOrNull { it.index > h + t && isSectionHeader(l.cells.getOrNull(it.index - t)) }
+    // Item offsets count from below the top content padding; the pill is placed from the screen top.
+    val nextTop = next?.let { (it.offset.y - info.viewportStartOffset).toFloat() }
+    return FloatingSection(l.cells[h], nextTop)
+}
+
+/** A floating section title: the day (with its place) or the month, in a pill like the viewer's title. */
+@Composable
+private fun SectionPill(cell: LibCell) {
+    val scheme = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().padding(bottom = 10.dp),
+        Modifier.shadow(6.dp, CircleShape, clip = false)
+            .background(scheme.surfaceContainerHigh.copy(alpha = 0.92f), CircleShape)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            SortBy.entries.forEach { s ->
-                val on = s == sort
-                PillButton(
-                    sortLabel(s), { onSort(s) },
-                    container = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    content = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        when (cell) {
+            is DayHeaderCell -> {
+                Text(cell.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = scheme.onSurface, maxLines = 1)
+                val locations by appContainer().locations.locations.collectAsState()
+                val point = remember(cell.items, locations) { dominantPoint(cell.items.mapNotNull { locations[it.id] }) }
+                rememberPlaceName(point)?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
-        }
-        val angle by animateFloatAsState(if (natural) 0f else 180f, tween(200), label = "sortDir")
-        Surface(onClick = onFlip, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface, modifier = Modifier.height(44.dp)) {
-            Row(Modifier.padding(start = 10.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.Rounded.ArrowDownward, "Reverse order", Modifier.size(18.dp).rotate(angle))
-                Text(directionLabel(sort, natural), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            is MonthHeaderCell -> {
+                Text(cell.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = scheme.onSurface, maxLines = 1)
+                Text(plural(cell.total, "item"), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1)
             }
+            else -> Unit
         }
     }
 }

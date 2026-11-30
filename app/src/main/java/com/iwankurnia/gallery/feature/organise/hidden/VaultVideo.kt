@@ -14,7 +14,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
@@ -23,6 +22,7 @@ import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.PlayerView
+import com.iwankurnia.gallery.feature.photo.FollowVideoSound
 import com.iwankurnia.gallery.feature.organise.vault.FilesItem
 import com.iwankurnia.gallery.feature.organise.vault.FilesVaultClient
 import kotlinx.coroutines.flow.first
@@ -40,14 +40,14 @@ internal fun VaultVideoPlayer(client: FilesVaultClient, item: FilesItem, modifie
     val context = LocalContext.current
     val player = remember(item.id) {
         ExoPlayer.Builder(context).build().apply {
-            // Takes audio focus: pauses for a call or another player, like the library's videos.
-            setAudioAttributes(AudioAttributes.DEFAULT, true)
             val factory = DataSource.Factory { FilesVaultDataSource(client, item) }
             setMediaSource(ProgressiveMediaSource.Factory(factory).createMediaSource(androidx.media3.common.MediaItem.fromUri(Uri.parse("vault://${item.id}"))))
             prepare()
             playWhenReady = true
         }
     }
+    // Muted by default like the library's videos; audio focus only once unmuted.
+    FollowVideoSound(player)
     val released = remember(player) { AtomicBoolean(false) }
     fun release() { if (released.compareAndSet(false, true)) player.release() }
     DisposableEffect(player) { onDispose { release() } }
@@ -62,7 +62,19 @@ internal fun VaultVideoPlayer(client: FilesVaultClient, item: FilesItem, modifie
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    AndroidView(factory = { PlayerView(it).apply { this.player = player; useController = true } }, modifier = modifier)
+    // The seek bar stays up (no auto-hide, taps don't hide it), as in the main viewer's full view.
+    AndroidView(
+        factory = {
+            PlayerView(it).apply {
+                this.player = player
+                useController = true
+                controllerShowTimeoutMs = 0
+                controllerHideOnTouch = false
+                showController()
+            }
+        },
+        modifier = modifier,
+    )
 }
 
 /** Positional reads (pread) on the descriptor Files hands out for one item. */

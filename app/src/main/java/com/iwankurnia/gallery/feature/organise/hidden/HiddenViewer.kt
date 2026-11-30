@@ -15,6 +15,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import com.iwankurnia.gallery.feature.photo.VideoSound
 import com.iwankurnia.gallery.feature.photo.noSystemBackGesture
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -184,6 +187,13 @@ internal fun HiddenViewer(
                 }
 
                 FloatingPill(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 24.dp)) {
+                    if (current.isVideo && playing == current.id) {
+                        val muted = VideoSound.muted
+                        PillIcon(
+                            if (muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                            if (muted) "Unmute" else "Mute",
+                        ) { VideoSound.muted = !muted }
+                    }
                     PillIcon(Icons.Rounded.IosShare, "Share") { onShare(current) }
                     PillIcon(Icons.Outlined.LockOpen, "Unhide") { onUnhide(current) }
                     PillIcon(Icons.Rounded.DeleteForever, "Delete for good", tint = MaterialTheme.colorScheme.error) { onDelete(current) }

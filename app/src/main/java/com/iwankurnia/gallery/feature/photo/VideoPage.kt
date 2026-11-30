@@ -11,6 +11,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.MaterialTheme
@@ -76,15 +81,12 @@ internal fun VideoPage(
         if (active) {
             val player = remember(item.id) {
                 ExoPlayer.Builder(context).build().apply {
-                    setAudioAttributes(
-                        AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
-                        true,
-                    )
                     setMediaItem(PlayerItem.fromUri(item.uri))
                     prepare()
                     playWhenReady = true
                 }
             }
+            FollowVideoSound(player)
             var ratio by remember(item.id) { mutableFloatStateOf(item.aspect()) }
             DisposableEffect(player) {
                 val listener = object : Player.Listener {
@@ -154,7 +156,7 @@ internal fun VideoControls(player: ExoPlayer, fallbackDurationMs: Long, colours:
     val fraction = scrubbing ?: if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
     Surface(shape = CircleShape, color = colours.pill, contentColor = colours.onPill, modifier = modifier.widthIn(max = 520.dp)) {
         Row(
-            Modifier.padding(6.dp).padding(end = 12.dp),
+            Modifier.padding(6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -185,6 +187,46 @@ internal fun VideoControls(player: ExoPlayer, fallbackDurationMs: Long, colours:
                 modifier = Modifier.weight(1f),
             )
             Text(formatDuration(duration), style = MaterialTheme.typography.labelMedium)
+            MuteButton(colours.onPill.copy(alpha = 0.12f), colours.onPill)
         }
     }
+}
+
+/**
+ * Sound for every video in the app: muted by default each time the app starts; the mute button in
+ * the viewer (and Hidden) flips it for all videos until the app is closed.
+ */
+internal object VideoSound {
+    var muted by mutableStateOf(true)
+}
+
+private val MOVIE_AUDIO: AudioAttributes =
+    AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
+
+/**
+ * Keeps [player] in step with [VideoSound]: silent and without audio focus while muted (so music
+ * in another app keeps playing), with focus and full volume once unmuted.
+ */
+@Composable
+internal fun FollowVideoSound(player: ExoPlayer) {
+    LaunchedEffect(player) {
+        snapshotFlow { VideoSound.muted }.collect { muted ->
+            player.setAudioAttributes(MOVIE_AUDIO, !muted)
+            player.volume = if (muted) 0f else 1f
+        }
+    }
+}
+
+/** The round mute button for a video's controls. */
+@Composable
+internal fun MuteButton(container: Color, content: Color, size: Dp = 44.dp) {
+    val muted = VideoSound.muted
+    CircleButton(
+        icon = if (muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+        contentDescription = if (muted) "Unmute" else "Mute",
+        onClick = { VideoSound.muted = !muted },
+        container = container,
+        content = content,
+        size = size,
+    )
 }

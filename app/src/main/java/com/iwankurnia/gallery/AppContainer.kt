@@ -72,7 +72,11 @@ class GalleryApplication : Application(), SingletonImageLoader.Factory {
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
-            .components { add(VideoFrameDecoder.Factory()) }
+            .components {
+                // Grid tiles come from Android's on-disk thumbnail store (fast on every app start).
+                add(com.iwankurnia.gallery.core.ui.SystemThumbFetcher.Factory())
+                add(VideoFrameDecoder.Factory())
+            }
             .crossfade(true)
             .build()
 }

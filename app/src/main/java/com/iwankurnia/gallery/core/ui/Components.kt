@@ -93,9 +93,25 @@ fun MediaThumb(
         if (item.isVideo) "Video, ${formatDuration(item.durationMs)}, $day" else "Photo, $day"
     }
     Box(modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh).semantics { contentDescription = label }) {
+        if (sizePx > SYSTEM_THUMB_MAX_PX) {
+            // A big tile decodes the photo itself for sharpness; Android's cached thumbnail shows
+            // underneath straight away, so it never sits empty while that happens.
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(SystemThumb(item.uri))
+                    .size(SYSTEM_THUMB_MAX_PX)
+                    .precision(Precision.INEXACT)
+                    .memoryCacheKey("thumb-${item.id}-$SYSTEM_THUMB_MAX_PX-${item.dateTaken}")
+                    .build(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         AsyncImage(
             model = ImageRequest.Builder(context)
-                .data(item.uri)
+                // Grid-sized tiles: Android's cached thumbnail; bigger ones decode the photo itself.
+                .data(if (sizePx <= SYSTEM_THUMB_MAX_PX) SystemThumb(item.uri) else item.uri)
                 .size(sizePx)
                 .precision(Precision.INEXACT)
                 .memoryCacheKey("thumb-${item.id}-$sizePx-${item.dateTaken}")

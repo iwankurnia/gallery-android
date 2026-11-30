@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -316,6 +317,7 @@ private fun ViewerContent(nav: NavController, source: MediaSource, list: List<Me
                 }
 
                 val activePlayer = player?.takeIf { it.first == current.id }?.second
+                var videoSpacePx by remember { mutableFloatStateOf(0f) }
                 AnimatedVisibility(
                     visible = chrome,
                     enter = fadeIn(tween(180)),
@@ -333,16 +335,30 @@ private fun ViewerContent(nav: NavController, source: MediaSource, list: List<Me
                         onDetails = { infoOpen = true },
                         onTrash = { trash() },
                         onEdit = { nav.navigate(EditorRoute(current.id)) },
-                        videoControls = if (current.isVideo && activePlayer != null) {
-                            { VideoControls(activePlayer, current.durationMs, colours) }
-                        } else null,
+                        videoSpace = current.isVideo && activePlayer != null,
+                        onVideoSpace = { videoSpacePx = it },
                     )
+                }
+                // Video controls stay on screen in full view too: they sit in the bottom bar's space
+                // while the chrome shows and slide down to the edge when it hides.
+                if (current.isVideo && activePlayer != null) {
+                    val withChrome = with(density) { videoSpacePx.toDp() }
+                    val lift by animateDpAsState(if (chrome && videoSpacePx > 0f) withChrome else 24.dp, label = "videoControls")
+                    Box(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, bottom = lift)
+                            .graphicsLayer { alpha = chromeAlphaNow() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        VideoControls(activePlayer, current.durationMs, colours)
+                    }
                 }
             }
         }
 
         val bannerLift by animateDpAsState(
             when {
+                !chrome && current?.isVideo == true && player != null -> 24.dp + VIDEO_CONTROLS_HEIGHT + 12.dp
                 !chrome -> 24.dp
                 current?.isVideo == true && player != null -> 160.dp
                 else -> 96.dp

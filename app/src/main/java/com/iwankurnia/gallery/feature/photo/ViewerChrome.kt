@@ -58,6 +58,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -156,7 +159,10 @@ internal fun ViewerMenuItems(
     entry("Slideshow from here", Icons.Rounded.Slideshow, onSlideshow)
 }
 
-/** Neighbour filmstrip, the floating action pill and the round Edit button (plus video controls). */
+/** Height of the video controls pill (a 44 dp button plus 6 dp padding all round, rounded up). */
+internal val VIDEO_CONTROLS_HEIGHT = 58.dp
+
+/** Neighbour filmstrip, the floating action pill and the round Edit button (plus room for video controls). */
 @Composable
 internal fun ViewerBottomBar(
     items: List<MediaItem>,
@@ -169,8 +175,9 @@ internal fun ViewerBottomBar(
     onDetails: () -> Unit,
     onTrash: () -> Unit,
     onEdit: (() -> Unit)?,
-    videoControls: (@Composable () -> Unit)?,
+    videoSpace: Boolean,
     modifier: Modifier = Modifier,
+    onVideoSpace: (bottomFromScreenEdgePx: Float) -> Unit = {},
 ) {
     Box(
         modifier
@@ -185,7 +192,17 @@ internal fun ViewerBottomBar(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            if (videoControls != null) Box(Modifier.padding(horizontal = 16.dp)) { videoControls() }
+            // Room for the video controls, which are drawn by the viewer so they can stay on screen
+            // (and slide down) when the rest of the chrome hides.
+            if (videoSpace) {
+                Spacer(
+                    Modifier.height(VIDEO_CONTROLS_HEIGHT).onGloballyPositioned { c ->
+                        // positionInRoot, not boundsInRoot: the spacer has no width, so its clipped bounds are empty.
+                        val root = c.findRootCoordinates()
+                        onVideoSpace(root.size.height - (c.positionInRoot().y + c.size.height))
+                    },
+                )
+            }
             Filmstrip(items, index, onJump, isFavourite, onFavourite, colours)
             // The pill sits in the true centre of the screen; Edit hangs on the right edge.
             Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
