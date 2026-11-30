@@ -337,6 +337,7 @@ private fun ViewerContent(nav: NavController, source: MediaSource, list: List<Me
                         onEdit = { nav.navigate(EditorRoute(current.id)) },
                         videoSpace = current.isVideo && activePlayer != null,
                         onVideoSpace = { videoSpacePx = it },
+                        position = { pager.currentPage + pager.currentPageOffsetFraction },
                     )
                 }
                 // Video controls stay on screen in full view too: they sit in the bottom bar's space

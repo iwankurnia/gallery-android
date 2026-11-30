@@ -1,6 +1,18 @@
 package com.iwankurnia.gallery.feature.photo
 
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.unit.Constraints
+import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.graphics.graphicsLayer
@@ -13,9 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.heightIn
@@ -61,7 +71,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -177,6 +186,7 @@ internal fun ViewerBottomBar(
     onEdit: (() -> Unit)?,
     videoSpace: Boolean,
     modifier: Modifier = Modifier,
+    position: () -> Float = { index.toFloat() },
     onVideoSpace: (bottomFromScreenEdgePx: Float) -> Unit = {},
 ) {
     Box(
@@ -203,7 +213,7 @@ internal fun ViewerBottomBar(
                     },
                 )
             }
-            Filmstrip(items, index, onJump, isFavourite, onFavourite, colours)
+            Filmstrip(items, index, position, onJump, isFavourite, onFavourite, colours)
             // The pill sits in the true centre of the screen; Edit hangs on the right edge.
             Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
                 Surface(
@@ -233,16 +243,57 @@ internal fun ViewerBottomBar(
 
 // Three each side leaves room for the heart and its balancing space on a 360 dp phone.
 private const val FILMSTRIP_SIDE = 3
+private val FILMSTRIP_CURRENT = 52.dp
+private val FILMSTRIP_OTHER = 30.dp
+private val FILMSTRIP_GAP = 3.dp
+private val FILMSTRIP_HEIGHT = 44.dp
+private val FILMSTRIP_CORNER = 9.dp
+
+/** The strip's window: the current photo and three neighbours each side, at rest. */
+private val FILMSTRIP_WINDOW = FILMSTRIP_CURRENT + FILMSTRIP_OTHER * (2 * FILMSTRIP_SIDE) + FILMSTRIP_GAP * (2 * FILMSTRIP_SIDE)
 
 /**
- * The current photo, wider and outlined, with four neighbours each side, and the Favourite heart at
+ * Width of a strip thumbnail [distance] photos away from where the pager is: the current photo's
+ * width at 0, a neighbour's from 1 on, and in between while a swipe is under way.
+ */
+internal fun filmstripWidth(distance: Float, current: Float, other: Float): Float =
+    other + (current - other) * (1f - distance.coerceIn(0f, 1f))
+
+/**
+ * Centre of thumbnail [i] from the middle of the strip when the pager is at [position] (a page
+ * plus how far the swipe has gone towards the next one). The thumbnails slide with the swipe:
+ * at a whole page the current one sits in the middle, half-way the two share it.
+ */
+internal fun filmstripCentre(i: Int, position: Float, current: Float, other: Float, gap: Float): Float {
+    val k = kotlin.math.floor(position).toInt()
+    val f = position - k
+    fun w(j: Int) = filmstripWidth(kotlin.math.abs(j - position), current, other)
+    // Thumbnails k and k+1 always add up to one current and one neighbour, so their spacing is fixed.
+    var x = -f * ((current + other) / 2f + gap)
+    var j = k
+    while (j < i) { x += (w(j) + w(j + 1)) / 2f + gap; j++ }
+    while (j > i) { x -= (w(j) + w(j - 1)) / 2f + gap; j-- }
+    return x
+}
+
+/** Opacity of a strip thumbnail: full for the current photo, 0.8 for neighbours, fading out past the window. */
+internal fun filmstripAlpha(distance: Float): Float {
+    val d = kotlin.math.abs(distance)
+    val dim = 1f - 0.2f * d.coerceIn(0f, 1f)
+    return dim * (FILMSTRIP_SIDE + 1 - d).coerceIn(0f, 1f)
+}
+
+/**
+ * The current photo, wider and outlined, with three neighbours each side, and the Favourite heart at
  * the right end. An equal space on the left keeps the current photo centred. Neighbours that are
- * favourites carry a small heart.
+ * favourites carry a small heart. The strip follows the pager as it moves ([position]), so a swipe
+ * slides it along under your finger instead of swapping the thumbnails when the page changes.
  */
 @Composable
 private fun Filmstrip(
     items: List<MediaItem>,
     index: Int,
+    position: () -> Float,
     onJump: (Int) -> Unit,
     isFavourite: Boolean,
     onFavourite: () -> Unit,
@@ -258,42 +309,49 @@ private fun Filmstrip(
             pop.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
         }
     }
+    val last = (items.size - 1).coerceAtLeast(0).toFloat()
+    val latestPosition by rememberUpdatedState(position)
+    val pos = remember(last) { { latestPosition().coerceIn(0f, last) } }
+    // Only the set of thumbnails recomposes, once per page; their sizes and places follow the
+    // swipe in layout and drawing.
+    val base by remember(pos) { derivedStateOf { kotlin.math.floor(pos()).toInt() } }
+    // A list, not a loop with `continue`: an early `continue` stops Compose moving the keyed
+    // thumbnails, so it rebuilt (and reloaded) every one each time the strip moved on a photo.
+    val window = remember(base, items) {
+        (base - FILMSTRIP_SIDE - 1..base + FILMSTRIP_SIDE + 1).mapNotNull { i -> items.getOrNull(i)?.let { i to it } }
+    }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Spacer(Modifier.width(FAVOURITE_SIZE))
-        Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-            for (d in -FILMSTRIP_SIDE..FILMSTRIP_SIDE) {
-                val i = index + d
-                val item = items.getOrNull(i)
-                if (item == null) {
-                    Spacer(Modifier.width(30.dp).height(44.dp))
-                    continue
-                }
-                key(item.id) {
-                    val current = d == 0
-                    val width by animateDpAsState(if (current) 52.dp else 30.dp, label = "thumbWidth")
-                    val fade by animateFloatAsState(if (current) 1f else 0.8f, label = "thumbAlpha")
-                    val shape = RoundedCornerShape(if (current) 10.dp else 8.dp)
-                    Box {
-                        MediaThumb(
-                            item,
-                            Modifier
-                                .width(width)
-                                .height(44.dp)
-                                .alpha(fade)
-                                .then(if (current) Modifier.border(2.dp, outline, shape) else Modifier)
-                                .clickable(enabled = !current, onClickLabel = "Show this photo") { onJump(i) },
-                            shape = shape,
-                            showBadges = false,
-                            sizePx = 160,
+        Layout(
+            content = {
+                window.forEach { (i, item) ->
+                    key(item.id) {
+                        FilmstripThumb(
+                            item = item,
+                            distance = { kotlin.math.abs(i - pos()) },
+                            outline = outline,
+                            enabled = i != index,
+                            onClick = { onJump(i) },
+                            modifier = Modifier.layoutId(i),
                         )
-                        if (!current && item.isFavorite) {
-                            Icon(
-                                Icons.Rounded.Favorite, contentDescription = null, tint = Color.White,
-                                modifier = Modifier.align(Alignment.BottomStart).padding(2.dp).size(10.dp),
-                            )
-                        }
                     }
                 }
+            },
+            modifier = Modifier.width(FILMSTRIP_WINDOW).height(FILMSTRIP_HEIGHT).clipToBounds(),
+        ) { measurables, constraints ->
+            val p = pos()
+            val current = FILMSTRIP_CURRENT.toPx()
+            val other = FILMSTRIP_OTHER.toPx()
+            val gap = FILMSTRIP_GAP.toPx()
+            val h = FILMSTRIP_HEIGHT.roundToPx()
+            val placed = measurables.map { m ->
+                val i = m.layoutId as Int
+                val w = filmstripWidth(kotlin.math.abs(i - p), current, other).roundToInt().coerceAtLeast(1)
+                m.measure(Constraints.fixed(w, h)) to filmstripCentre(i, p, current, other, gap)
+            }
+            layout(constraints.maxWidth, h) {
+                val mid = constraints.maxWidth / 2f
+                placed.forEach { (pl, x) -> pl.place((mid + x - pl.width / 2f).roundToInt(), 0) }
             }
         }
         val favContainer = if (isFavourite) MaterialTheme.colorScheme.primaryContainer else colours.pill
@@ -313,6 +371,50 @@ private fun Filmstrip(
                 .shadow(8.dp, CircleShape, clip = false),
             size = FAVOURITE_SIZE,
         )
+    }
+}
+
+/** One strip thumbnail. Its fade, outline and favourite badge read [distance] while drawing, so a swipe never recomposes it. */
+@Composable
+private fun FilmstripThumb(
+    item: MediaItem,
+    distance: () -> Float,
+    outline: Color,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier.graphicsLayer { alpha = filmstripAlpha(distance()) }) {
+        MediaThumb(
+            item,
+            Modifier
+                .fillMaxSize()
+                .drawWithContent {
+                    drawContent()
+                    val a = 1f - distance().coerceIn(0f, 1f)
+                    if (a > 0f) {
+                        val stroke = 2.dp.toPx()
+                        drawRoundRect(
+                            color = outline.copy(alpha = outline.alpha * a),
+                            topLeft = Offset(stroke / 2f, stroke / 2f),
+                            size = Size(size.width - stroke, size.height - stroke),
+                            cornerRadius = CornerRadius(FILMSTRIP_CORNER.toPx() - stroke / 2f),
+                            style = Stroke(stroke),
+                        )
+                    }
+                }
+                .clickable(enabled = enabled, onClickLabel = "Show this photo", onClick = onClick),
+            shape = RoundedCornerShape(FILMSTRIP_CORNER),
+            showBadges = false,
+            sizePx = 160,
+        )
+        if (item.isFavorite) {
+            Icon(
+                Icons.Rounded.Favorite, contentDescription = null, tint = Color.White,
+                modifier = Modifier.align(Alignment.BottomStart).padding(2.dp).size(10.dp)
+                    .graphicsLayer { alpha = distance().coerceIn(0f, 1f) },
+            )
+        }
     }
 }
 
