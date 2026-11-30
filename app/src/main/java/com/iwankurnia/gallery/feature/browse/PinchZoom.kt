@@ -1,40 +1,26 @@
 package com.iwankurnia.gallery.feature.browse
 
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.unit.IntSize
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.max
 
 /*
- * Pinch to change zoom level, continuous like the big photo apps: while two fingers move, the
- * grid scales around them; on release it settles on the nearest level with a spring and the photo
- * that was under the fingers stays in view.
+ * Pinch to change how many columns a grid shows, live: the grid itself never scales. While two
+ * fingers move, the column count steps each time the pinch passes a threshold (counted from where
+ * it began), and the photo that was under the fingers is kept under them.
  *
- * Levels are indexed biggest tiles first (Library: Years 0, Months 1, Days 2, All 3; lists: 3, 4,
- * 5 columns). Spreading the fingers (scale > 1) moves towards bigger tiles (lower index);
- * pinching (scale < 1) moves towards smaller tiles and more of them (higher index).
+ * Levels are indexed biggest tiles first (lists: 2, 3, 4, 5 columns). Spreading the fingers
+ * (scale > 1) moves towards bigger tiles (lower index); pinching (scale < 1) towards more tiles.
  */
 
 /** Scale needed before a pinch changes level at all. */
@@ -55,30 +41,9 @@ fun pinchStep(current: Int, scale: Float, count: Int, threshold: Float = PINCH_T
     return (current + steps).coerceIn(0, count - 1)
 }
 
-/**
- * How big the grid is drawn while pinching: follows the fingers, but rubber-bands (a quarter of the
- * movement) when there is no further level that way, and never below half or above double.
- */
-fun pinchVisualScale(current: Int, count: Int, scale: Float): Float {
-    if (scale.isNaN() || scale <= 0f) return 1f
-    val atBiggest = current <= 0
-    val atSmallest = current >= count - 1
-    val s = when {
-        scale > 1f && atBiggest -> 1f + (scale - 1f) * 0.25f
-        scale < 1f && atSmallest -> 1f - (1f - scale) * 0.25f
-        else -> scale
-    }
-    return s.coerceIn(0.5f, 2f)
-}
-
-/**
- * Scale the new layout starts at so the hand-off looks continuous: tiles in the new layout are
- * oldColumns/newColumns times bigger, so start that much smaller (or bigger) and spring to 1.
- */
-fun settleStartScale(visual: Float, oldColumns: Int, newColumns: Int): Float {
-    if (oldColumns <= 0 || newColumns <= 0) return 1f
-    return (visual * newColumns / oldColumns).coerceIn(0.5f, 1.6f)
-}
+/** Live thresholds: nothing moves until a step, so steps come sooner than a release-time pinch's. */
+const val LIVE_PINCH_THRESHOLD = 1.15f
+const val LIVE_PINCH_STEP = 1.4f
 
 /** Column counts a list or folder grid can be pinched between, biggest tiles first. */
 val LIST_COLUMNS: List<Int> = listOf(2, 3, 4, 5)
@@ -109,73 +74,13 @@ object SessionColumns {
     fun set(kind: String, columns: Int) { chosen[kind] = columns }
 }
 
-/** Live pinch state for one grid: drawn scale, focal origin, and whether fingers are down. */
-internal class PinchState(private val scope: CoroutineScope) {
-    var scale by mutableFloatStateOf(1f)
-    var raw by mutableFloatStateOf(1f)
-        private set
-    var active by mutableStateOf(false)
-        private set
-    var origin by mutableStateOf(TransformOrigin.Center)
-        private set
-    /** Scale to start from once the new layout is on screen (null: nothing pending). */
-    var pendingStart: Float? = null
-    private var job: Job? = null
-
-    fun begin(focal: Offset, size: IntSize) {
-        job?.cancel()
-        active = true
-        raw = 1f
-        if (size.width > 0 && size.height > 0) origin = TransformOrigin(focal.x / size.width, focal.y / size.height)
-    }
-
-    fun update(rawScale: Float, visual: Float) {
-        raw = rawScale
-        scale = visual
-    }
-
-    fun end() {
-        active = false
-        raw = 1f
-    }
-
-    /** Springs from [from] (default: where it is) back to 1. */
-    fun settle(from: Float = scale) {
-        job?.cancel()
-        scale = from
-        job = scope.launch {
-            animate(from, 1f, animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)) { v, _ -> scale = v }
-        }
-    }
-
-    /** Applies a pending hand-off scale, if any, and springs to 1. */
-    fun settlePending() {
-        val p = pendingStart ?: return
-        pendingStart = null
-        settle(p)
-    }
-}
-
-@Composable
-internal fun rememberPinchState(): PinchState {
-    val scope = rememberCoroutineScope()
-    return remember { PinchState(scope) }
-}
-
-/** Draws the content at the pinch's scale around the fingers. */
-internal fun Modifier.pinchScale(state: PinchState): Modifier = graphicsLayer {
-    scaleX = state.scale
-    scaleY = state.scale
-    transformOrigin = state.origin
-}
-
 /**
  * Two-finger pinch detection that leaves one-finger gestures (scroll, tap, long-press, the
  * fast-scroll handle) alone. Watches the Initial pass and consumes only while two fingers are
  * down, and the leftover finger after a pinch until it lifts (so it doesn't jerk the scroll).
  */
 @Composable
-internal fun Modifier.pinchGestures(onStart: (Offset) -> Unit, onScale: (Float) -> Unit, onEnd: (Float) -> Unit): Modifier {
+internal fun Modifier.pinchGestures(onStart: (Offset) -> Unit, onScale: (scale: Float, focal: Offset) -> Unit, onEnd: (Float) -> Unit): Modifier {
     val start by rememberUpdatedState(onStart)
     val scale by rememberUpdatedState(onScale)
     val end by rememberUpdatedState(onEnd)
@@ -207,7 +112,7 @@ internal fun Modifier.pinchGestures(onStart: (Offset) -> Unit, onScale: (Float) 
                         start((a + b) / 2f)
                     } else {
                         current = d / startDist
-                        scale(current)
+                        scale(current, (a + b) / 2f)
                     }
                     event.changes.forEach { it.consume() }
                 } else if (started) {
@@ -218,4 +123,27 @@ internal fun Modifier.pinchGestures(onStart: (Offset) -> Unit, onScale: (Float) 
             }
         }
     }
+}
+
+/**
+ * Live pinch for a grid of [columns] (one of [levels]): steps the column count while the fingers
+ * move. [onStart] gets the first midpoint (to note what's under the fingers); [onColumns] the new
+ * count and the fingers' midpoint now (to keep that photo under them).
+ */
+@Composable
+internal fun Modifier.pinchColumns(levels: List<Int>, columns: Int, onStart: (Offset) -> Unit, onColumns: (Int, Offset) -> Unit): Modifier {
+    val cols by rememberUpdatedState(columns)
+    val lv by rememberUpdatedState(levels)
+    val startLevel = remember { intArrayOf(0) }
+    return pinchGestures(
+        onStart = { focal ->
+            startLevel[0] = columnLevel(cols, lv)
+            onStart(focal)
+        },
+        onScale = { scale, focal ->
+            val target = lv[pinchStep(startLevel[0], scale, lv.size, LIVE_PINCH_THRESHOLD, LIVE_PINCH_STEP)]
+            if (target != cols) onColumns(target, focal)
+        },
+        onEnd = {},
+    )
 }

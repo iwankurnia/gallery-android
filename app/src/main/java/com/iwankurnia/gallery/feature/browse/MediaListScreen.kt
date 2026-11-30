@@ -52,6 +52,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import com.iwankurnia.gallery.core.data.VIEWER_LAST_ID
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +65,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.iwankurnia.gallery.core.ui.parallaxTitle
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.Offset
@@ -126,9 +133,7 @@ fun MediaListScreen(nav: NavController, source: MediaSource, title: String, subt
     val kind = remember(source) { listKind(source) }
     var columns by rememberSaveable { mutableIntStateOf(SessionColumns.get(kind)) }
     val grid = rememberLazyGridState()
-    val pinch = rememberPinchState()
     val preview = rememberPreviewState()
-    var boxSize by remember { mutableStateOf(IntSize.Zero) }
     val pinchAnchor = remember { arrayOfNulls<Pair<Long, Float>>(1) }
     var pendingAnchor by remember { mutableStateOf<Pair<Long, Float>?>(null) }
     LaunchedEffect(columns) {
@@ -141,7 +146,6 @@ fun MediaListScreen(nav: NavController, source: MediaSource, title: String, subt
                 grid.scrollBy(-(a.second - padTopPx).coerceAtLeast(0f))
             }
         }
-        pinch.settlePending()
     }
     fun anchorAt(focal: Offset): Pair<Long, Float>? {
         // Item offsets start after the top content padding; the focal point is measured from the grid top.
@@ -151,7 +155,20 @@ fun MediaListScreen(nav: NavController, source: MediaSource, title: String, subt
         } ?: return null
         return sorted?.getOrNull(hit.index - LIST_HEADER_ITEMS)?.let { it.id to focal.y }
     }
-    val levels = LIST_COLUMNS.size
+
+    // Back from the viewer: if the photo it ended on is off screen, bring it into view.
+    val latestSorted = rememberUpdatedState(sorted)
+    val entry = currentEntry()
+    LaunchedEffect(entry) {
+        val h = entry?.savedStateHandle ?: return@LaunchedEffect
+        h.getStateFlow(VIEWER_LAST_ID, -1L).collectLatest { id ->
+            if (id < 0) return@collectLatest
+            val list = snapshotFlow { latestSorted.value }.filterNotNull().first()
+            h[VIEWER_LAST_ID] = -1L
+            val idx = list.indexOfFirst { it.id == id }
+            if (idx >= 0) bringIntoView(grid, idx + LIST_HEADER_ITEMS)
+        }
+    }
 
     Box(Modifier.fillMaxSize()) {
       SwipeDownToClose(atTop = { !grid.canScrollBackward }, onClose = { nav.popBackStack() }) {
@@ -160,30 +177,20 @@ fun MediaListScreen(nav: NavController, source: MediaSource, title: String, subt
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface)
             .previewBlur(preview)
-            .onSizeChanged { boxSize = it }
-            .pinchGestures(
-                onStart = { focal -> pinch.begin(focal, boxSize); pinchAnchor[0] = anchorAt(focal) },
-                onScale = { s -> pinch.update(s, pinchVisualScale(columnLevel(columns), levels, s)) },
-                onEnd = { s ->
-                    val current = columnLevel(columns)
-                    val target = LIST_COLUMNS[pinchStep(current, s, levels)]
-                    val visual = pinch.scale
-                    pinch.end()
-                    if (target != columns) {
-                        pinch.pendingStart = settleStartScale(visual, columns, target)
-                        pendingAnchor = pinchAnchor[0]
-                        columns = target
-                        SessionColumns.set(kind, target)
-                    } else {
-                        pinch.settle()
-                    }
+            .pinchColumns(
+                LIST_COLUMNS, columns,
+                onStart = { focal -> pinchAnchor[0] = anchorAt(focal) },
+                onColumns = { target, focal ->
+                    pendingAnchor = pinchAnchor[0]?.let { it.first to focal.y }
+                    columns = target
+                    SessionColumns.set(kind, target)
                 },
             ),
       ) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
             state = grid,
-            modifier = Modifier.fillMaxSize().pinchScale(pinch),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = statusTop + 8.dp, bottom = navBottom + 124.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -219,7 +226,7 @@ fun MediaListScreen(nav: NavController, source: MediaSource, title: String, subt
                 }
             }
             item(key = "title", span = { GridItemSpan(maxLineSpan) }) {
-                Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.parallaxTitle(grid, 1).padding(start = 8.dp, end = 8.dp, top = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(shownTitle, style = MaterialTheme.typography.headlineLarge)
                     Text(shownSubtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

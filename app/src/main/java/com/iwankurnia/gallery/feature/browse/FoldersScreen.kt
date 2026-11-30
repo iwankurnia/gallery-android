@@ -35,6 +35,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.iwankurnia.gallery.core.ui.parallaxTitle
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.iwankurnia.gallery.appContainer
@@ -48,7 +49,8 @@ private fun folderCover(columns: Int): Int = when (columns) { 2 -> 120; 3 -> 76;
 /** All device folders as a grid of cookie covers (3 columns; pinch for 2 to 5). */
 @Composable
 fun FoldersScreen(nav: NavController) {
-    val buckets by appContainer().media.buckets.collectAsState(initial = null)
+    val buckets by appContainer().media.buckets.collectAsState(initial = LastLists.get("folders"))
+    LaunchedEffect(buckets) { buckets?.let { LastLists.put("folders", it) } }
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val grid = rememberLazyGridState()
@@ -57,8 +59,6 @@ fun FoldersScreen(nav: NavController) {
 
     // Pinch between 2 and 5 columns, remembered for the session; the folder under the fingers stays put.
     var columns by remember { mutableIntStateOf(SessionColumns.get(FOLDERS_KIND)) }
-    val pinch = rememberPinchState()
-    var boxSize by remember { mutableStateOf(IntSize.Zero) }
     val pinchAnchor = remember { arrayOfNulls<Pair<Long, Float>>(1) }
     var pendingAnchor by remember { mutableStateOf<Pair<Long, Float>?>(null) }
     LaunchedEffect(columns) {
@@ -71,7 +71,6 @@ fun FoldersScreen(nav: NavController) {
                 grid.scrollBy(-(a.second - padTopPx).coerceAtLeast(0f))
             }
         }
-        pinch.settlePending()
     }
     fun anchorAt(focal: Offset): Pair<Long, Float>? {
         // Item offsets start after the top content padding; the focal point is measured from the grid top.
@@ -81,34 +80,24 @@ fun FoldersScreen(nav: NavController) {
         } ?: return null
         return buckets?.getOrNull(hit.index - 2)?.let { it.id to focal.y }
     }
-    val levels = LIST_COLUMNS.size
 
     SwipeDownToClose(atTop = { !grid.canScrollBackward }, onClose = { nav.popBackStack() }) {
     Box(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)
-            .onSizeChanged { boxSize = it }
-            .pinchGestures(
-                onStart = { focal -> pinch.begin(focal, boxSize); pinchAnchor[0] = anchorAt(focal) },
-                onScale = { s -> pinch.update(s, pinchVisualScale(columnLevel(columns), levels, s)) },
-                onEnd = { s ->
-                    val target = LIST_COLUMNS[pinchStep(columnLevel(columns), s, levels)]
-                    val visual = pinch.scale
-                    pinch.end()
-                    if (target != columns) {
-                        pinch.pendingStart = settleStartScale(visual, columns, target)
-                        pendingAnchor = pinchAnchor[0]
-                        columns = target
-                        SessionColumns.set(FOLDERS_KIND, target)
-                    } else {
-                        pinch.settle()
-                    }
+            .pinchColumns(
+                LIST_COLUMNS, columns,
+                onStart = { focal -> pinchAnchor[0] = anchorAt(focal) },
+                onColumns = { target, focal ->
+                    pendingAnchor = pinchAnchor[0]?.let { it.first to focal.y }
+                    columns = target
+                    SessionColumns.set(FOLDERS_KIND, target)
                 },
             ),
     ) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
             state = grid,
-            modifier = Modifier.fillMaxSize().pinchScale(pinch),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = statusTop + 8.dp, bottom = navBottom + 24.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -117,7 +106,7 @@ fun FoldersScreen(nav: NavController) {
                 Box { BackButton({ nav.popBackStack() }) }
             }
             item(key = "title", span = { GridItemSpan(maxLineSpan) }) {
-                Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.parallaxTitle(grid, 1).padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Device folders", style = MaterialTheme.typography.headlineLarge)
                     Text(
                         "The real folders on this phone. Other apps and file managers see these too.",

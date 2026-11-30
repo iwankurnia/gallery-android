@@ -32,6 +32,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.iwankurnia.gallery.core.ui.parallaxTitle
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -57,14 +58,15 @@ fun SettingsScreen(nav: NavController) {
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
+    val scroll = rememberScrollState()
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            Modifier.fillMaxSize().verticalScroll(scroll)
                 .padding(start = 12.dp, end = 12.dp, top = statusTop + 8.dp, bottom = navBottom + 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             BackButton({ nav.popBackStack() })
-            Text("Settings", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+            Text("Settings", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.parallaxTitle(scroll).padding(horizontal = 8.dp, vertical = 4.dp))
 
             GroupLabel("Look")
             Group {

@@ -15,6 +15,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import com.iwankurnia.gallery.feature.photo.noSystemBackGesture
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.heightIn
@@ -115,7 +116,7 @@ internal fun HiddenViewer(
         else scope.launch { animate(dragY, 0f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) { v, _ -> dragY = v } }
     }
 
-    Box(Modifier.fillMaxSize().onSizeChanged { heightPx = it.height.toFloat().coerceAtLeast(1f) }.background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 1f - 0.9f * progress))) {
+    Box(Modifier.fillMaxSize().noSystemBackGesture().onSizeChanged { heightPx = it.height.toFloat().coerceAtLeast(1f) }.background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 1f - 0.9f * progress))) {
         HorizontalPager(
             state = pager,
             key = { entries[it].id },

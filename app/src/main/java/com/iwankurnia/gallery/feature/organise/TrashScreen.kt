@@ -37,6 +37,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.iwankurnia.gallery.core.ui.parallaxTitle
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -80,11 +82,13 @@ internal fun TrashContent(nav: NavController) {
         any -> "${"%,d".format(n)} selected."
         else -> "${SelectionLogic.items(list.size)}."
     }
+    val grid = rememberLazyGridState()
 
     Box(Modifier.fillMaxSize()) {
         when {
             trashed == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
             else -> SelectableGrid(
+                state = grid,
                 items = list,
                 key = { it.id },
                 selection = selection,
@@ -93,7 +97,7 @@ internal fun TrashContent(nav: NavController) {
                 modifier = Modifier.fillMaxSize(),
                 header = {
                     item(key = "header", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
-                        Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(Modifier.parallaxTitle(grid, 0).padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("Trash", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                             Text(
                                 if (list.isEmpty()) "Things you delete stay here for 30 days, then are deleted for good." else "$countText Each is deleted for good 30 days after you moved it here.",

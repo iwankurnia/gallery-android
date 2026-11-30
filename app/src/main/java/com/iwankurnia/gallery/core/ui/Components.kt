@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Size
@@ -195,3 +196,29 @@ fun formatBytes(bytes: Long): String = when {
 }
 
 fun formatCount(n: Int): String = "%,d".format(n)
+
+/**
+ * Parallax for a big page title that is item [index] of a lazy grid: as the page scrolls the title
+ * moves slower than the page, so the content slides up over it, and fades out.
+ */
+fun Modifier.parallaxTitle(grid: androidx.compose.foundation.lazy.grid.LazyGridState, index: Int): Modifier =
+    this.graphicsLayer {
+        val item = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+        if (item == null) {
+            alpha = if (grid.firstVisibleItemIndex > index) 0f else 1f
+        } else {
+            parallax((-item.offset.y).toFloat(), item.size.height.toFloat())
+        }
+    }
+
+/** The same for a title [offsetPx] down a scrolling column (its distance from the column's top). */
+fun Modifier.parallaxTitle(scroll: androidx.compose.foundation.ScrollState, offsetPx: Float = 0f): Modifier =
+    this.graphicsLayer { parallax(scroll.value - offsetPx, size.height) }
+
+private fun androidx.compose.ui.graphics.GraphicsLayerScope.parallax(scrolledPx: Float, heightPx: Float) {
+    // Drifts at 70 % of the scroll speed and is gone before the content below reaches its text.
+    val s = scrolledPx.coerceAtLeast(0f)
+    translationY = s * 0.3f
+    alpha = (1f - s / (heightPx.coerceAtLeast(1f) * 0.6f)).coerceIn(0f, 1f)
+}
+

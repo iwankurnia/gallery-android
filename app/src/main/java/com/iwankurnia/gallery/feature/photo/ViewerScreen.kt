@@ -1,7 +1,5 @@
 package com.iwankurnia.gallery.feature.photo
 
-import androidx.activity.BackEventCompat
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
@@ -13,7 +11,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
@@ -25,7 +22,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -59,7 +55,6 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.exoplayer.ExoPlayer
@@ -141,6 +136,10 @@ private fun ViewerContent(nav: NavController, source: MediaSource, list: List<Me
     LaunchedEffect(pager) {
         snapshotFlow { pager.settledPage }.collect { p -> latest.value.getOrNull(p)?.let { currentId = it.id } }
     }
+    // Tell the screen underneath which photo this is, so going back lands on it.
+    LaunchedEffect(currentId) {
+        nav.previousBackStackEntry?.savedStateHandle?.set(com.iwankurnia.gallery.core.data.VIEWER_LAST_ID, currentId)
+    }
     // Nothing left to show: go back (but give Undo its chance first).
     LaunchedEffect(list.isEmpty(), banner?.undo, pendingJump) {
         if (list.isEmpty() && banner?.undo == null && pendingJump == null) close()
@@ -185,48 +184,21 @@ private fun ViewerContent(nav: NavController, source: MediaSource, list: List<Me
         }
     }
 
-    // Drag state: down to close, up for details, sideways from the edge to peek.
+    // Drag state: down to close, up for details. (No edge peek: the system back swipe is off in the
+    // viewer, and a peek could only ever reveal a blank page, never the grid underneath.)
     var dragPx by remember { mutableFloatStateOf(0f) }
-    var peekPx by remember { mutableFloatStateOf(0f) }
-    var peekFromRight by remember { mutableStateOf(false) }
-    var peekBySystem by remember { mutableStateOf(false) }
-    val springs = remember { arrayOfNulls<Job>(2) }
+    // Two fingers on a photo: a zoom, so the pager must not turn the page.
+    var multiTouch by remember { mutableStateOf(false) }
+    val springs = remember { arrayOfNulls<Job>(1) }
     fun springBack() {
         springs[0]?.cancel()
         springs[0] = scope.launch { animate(dragPx, 0f, animationSpec = spring(dampingRatio = 0.8f, stiffness = 400f)) { v, _ -> dragPx = v } }
     }
-    fun peekBack() {
-        springs[1]?.cancel()
-        springs[1] = scope.launch { animate(peekPx, 0f, animationSpec = spring(dampingRatio = 0.85f, stiffness = 500f)) { v, _ -> peekPx = v } }
-    }
     val lift by animateFloatAsState(if (infoOpen) 1f else 0f, label = "lift")
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().noSystemBackGesture()) {
         val widthPx = constraints.maxWidth.toFloat()
         val heightPx = constraints.maxHeight.toFloat()
-
-        suspend fun slideOutAndClose() {
-            animate(peekPx, widthPx, animationSpec = tween(160)) { v, _ -> peekPx = v }
-            if (!close()) peekPx = 0f
-        }
-
-        // BB10 peek on gesture navigation: the system back swipe drives the slide (predictive back).
-        PredictiveBackHandler(enabled = !closed) { progress ->
-            springs[1]?.cancel()
-            peekBySystem = true
-            try {
-                progress.collect { e ->
-                    peekFromRight = e.swipeEdge == BackEventCompat.EDGE_RIGHT
-                    peekPx = e.progress * widthPx * 0.85f
-                }
-                if (peekPx > 0f) slideOutAndClose() else close()
-            } catch (e: CancellationException) {
-                peekBack()
-                throw e
-            } finally {
-                peekBySystem = false
-            }
-        }
 
         // Read only inside layer lambdas, so a swipe redraws without recomposing the viewer.
         fun progressNow() = DragRules.dismissProgress(dragPx.coerceAtLeast(0f), heightPx)
@@ -235,18 +207,7 @@ private fun ViewerContent(nav: NavController, source: MediaSource, list: List<Me
         // Underneath: the previous screen's tone, shown as the viewer slides or fades away.
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
 
-        Box(
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    translationX = if (peekFromRight) -peekPx else peekPx
-                    if (peekPx > 0.5f) {
-                        shape = RoundedCornerShape(36.dp)
-                        clip = true
-                        shadowElevation = 24.dp.toPx()
-                    }
-                },
-        ) {
+        Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - progressNow() }.background(colours.photoBackground))
 
             HorizontalPager(
@@ -254,11 +215,11 @@ private fun ViewerContent(nav: NavController, source: MediaSource, list: List<Me
                 key = { latest.value.getOrNull(it)?.id ?: (-1L - it) },
                 beyondViewportPageCount = 1,
                 pageSpacing = 16.dp,
-                userScrollEnabled = !zoomed,
+                userScrollEnabled = !zoomed && !multiTouch,
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(zoomed) {
-                        if (zoomed) return@pointerInput
+                    .pointerInput(zoomed, multiTouch) {
+                        if (zoomed || multiTouch) return@pointerInput
                         val tracker = VelocityTracker()
                         val band = 120.dp.toPx()
                         val fling = 1100.dp.toPx()
@@ -310,6 +271,11 @@ private fun ViewerContent(nav: NavController, source: MediaSource, list: List<Me
                         isCurrent = page == pager.currentPage,
                         onTap = toggleChrome,
                         onZoomChanged = { zoomed = it },
+                        onMultiTouch = { on ->
+                            multiTouch = on
+                            // A first finger may already have nudged the page: put it back.
+                            if (on && pager.currentPageOffsetFraction != 0f) scope.launch { pager.animateScrollToPage(pager.settledPage) }
+                        },
                     )
                 }
             }
@@ -373,70 +339,6 @@ private fun ViewerContent(nav: NavController, source: MediaSource, list: List<Me
                     )
                 }
             }
-        }
-
-        // Peek: an arrow at the viewer's edge and a hint card in the revealed space.
-        if (peekPx > 1f) {
-            val committing = peekBySystem || DragRules.peekCommits(peekPx, widthPx)
-            val circleColour = if (committing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest
-            val iconColour = if (committing) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-            Box(
-                Modifier
-                    .align(if (peekFromRight) Alignment.CenterEnd else Alignment.CenterStart)
-                    .offset {
-                        val x = (peekPx - 30.dp.toPx()).roundToInt()
-                        IntOffset(if (peekFromRight) -x else x, 0)
-                    }
-                    .size(60.dp)
-                    .background(circleColour, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    if (peekFromRight) Icons.AutoMirrored.Rounded.KeyboardArrowLeft else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = iconColour,
-                )
-            }
-            val space = with(density) { peekPx.toDp() } - 32.dp
-            if (space > 150.dp) {
-                PeekHint(
-                    title = if (committing) "Let go to close" else "Peeking back",
-                    body = when {
-                        peekBySystem -> "Slide back to the edge to stay on the photo."
-                        committing -> "Or drag back to stay on the photo."
-                        else -> "Let go to stay on the photo. Keep dragging to close it."
-                    },
-                    modifier = Modifier
-                        .align(if (peekFromRight) Alignment.BottomEnd else Alignment.BottomStart)
-                        .windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(16.dp)
-                        .widthIn(max = min(space.value, 220f).dp),
-                )
-            }
-        }
-
-        // BB10 peek on three-button navigation: our own strip at the left edge. With gesture
-        // navigation the system owns that edge (and drives the peek through predictive back).
-        val gestureNav = WindowInsets.systemGestures.getLeft(density, LayoutDirection.Ltr) > 0
-        if (!gestureNav && !closed) {
-            Box(
-                Modifier
-                    .align(Alignment.CenterStart)
-                    .fillMaxHeight()
-                    .width(24.dp)
-                    .pointerInput(Unit) { detectTapGestures(onTap = { toggleChrome() }) }
-                    .pointerInput(Unit) {
-                        detectHorizontalDragGestures(
-                            onDragStart = { springs[1]?.cancel(); peekFromRight = false },
-                            onDragEnd = { if (DragRules.peekCommits(peekPx, widthPx)) scope.launch { slideOutAndClose() } else peekBack() },
-                            onDragCancel = { peekBack() },
-                            onHorizontalDrag = { change, dx ->
-                                change.consume()
-                                peekPx = (peekPx + dx).coerceIn(0f, widthPx)
-                            },
-                        )
-                    },
-            )
         }
 
         val bannerLift by animateDpAsState(

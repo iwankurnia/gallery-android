@@ -65,6 +65,9 @@ fun interface Hider {
 /** How many ended up hidden, and a sentence to show when something needs saying. */
 data class HideResult(val hidden: Int, val message: String?)
 
+/** Saved-state key on the screen under the viewer: the id of the photo the viewer is showing. */
+const val VIEWER_LAST_ID = "viewer.lastId"
+
 /** Empty stand-ins used until a feature provides the real thing. */
 object NoLocations : LocationIndex {
     override val locations: StateFlow<Map<Long, LatLon>> = kotlinx.coroutines.flow.MutableStateFlow(emptyMap())

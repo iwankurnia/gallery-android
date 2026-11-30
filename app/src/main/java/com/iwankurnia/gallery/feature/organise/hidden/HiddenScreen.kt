@@ -55,6 +55,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.iwankurnia.gallery.core.ui.parallaxTitle
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -597,9 +599,11 @@ private fun UnlockedVault(
     }
 
     BackHandler(enabled = selecting && viewerId == null) { endSelecting() }
+    val grid = rememberLazyGridState()
 
     Box(Modifier.fillMaxSize()) {
         SelectableGrid(
+            state = grid,
             items = entries,
             key = { it.id },
             selection = selection,
@@ -612,9 +616,9 @@ private fun UnlockedVault(
             header = {
                 item(key = "header", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
                     if (selecting) {
-                        SelectHeader(count, "Select", "Tap, or drag across to select many", Modifier.padding(bottom = 10.dp))
+                        SelectHeader(count, "Select", "Tap, or drag across to select many", Modifier.parallaxTitle(grid, 0).padding(bottom = 10.dp))
                     } else {
-                        Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(Modifier.parallaxTitle(grid, 0).padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Hidden", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = scheme.onSurface)
                             Text("${SelectionLogic.items(entries.size)} · locks when you leave Gallery", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
                         }

@@ -33,21 +33,11 @@ class GestureMathsTest {
         assertEquals(0, pinchStep(5, 1f, 0))
     }
 
-    @Test fun visualScaleRubberBandsAtTheEnds() {
-        assertEquals(1.4f, pinchVisualScale(2, 4, 1.4f), 1e-6f)
-        assertEquals(1.1f, pinchVisualScale(0, 4, 1.4f), 1e-6f) // nothing bigger than Years
-        assertEquals(0.95f, pinchVisualScale(3, 4, 0.8f), 1e-6f) // nothing smaller than All
-        assertEquals(0.5f, pinchVisualScale(2, 4, 0.1f), 1e-6f)
-        assertEquals(2f, pinchVisualScale(2, 4, 5f), 1e-6f)
-    }
-
-    @Test fun handOffScaleContinuesTheGesture() {
-        // Days (3) to Months (2) at 1.3x: new tiles are 1.5x bigger, so start at 0.867 and grow to 1.
-        assertEquals(1.3f * 2 / 3, settleStartScale(1.3f, 3, 2), 1e-5f)
-        // Days (3) to All (5) at 0.8x: start at 1.33 and shrink to 1.
-        assertEquals(0.8f * 5 / 3, settleStartScale(0.8f, 3, 5), 1e-5f)
-        assertEquals(0.5f, settleStartScale(0.6f, 2, 1), 1e-6f) // clamped
-        assertEquals(1f, settleStartScale(1.2f, 0, 3), 1e-6f)
+    @Test fun livePinchStepsSooner() {
+        assertEquals(2, pinchStep(2, 1.1f, 4, LIVE_PINCH_THRESHOLD, LIVE_PINCH_STEP))
+        assertEquals(1, pinchStep(2, 1.2f, 4, LIVE_PINCH_THRESHOLD, LIVE_PINCH_STEP))
+        assertEquals(0, pinchStep(2, 1.7f, 4, LIVE_PINCH_THRESHOLD, LIVE_PINCH_STEP)) // 1.15 * 1.4 = 1.61: two steps
+        assertEquals(3, pinchStep(2, 0.85f, 4, LIVE_PINCH_THRESHOLD, LIVE_PINCH_STEP))
     }
 
     @Test fun listColumnsUseTheSameStepping() {

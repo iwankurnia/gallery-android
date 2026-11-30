@@ -30,6 +30,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -66,9 +68,23 @@ import androidx.compose.runtime.produceState
 @Composable
 internal fun rememberSourceItems(source: MediaSource): List<MediaItem>? {
     val resolver = appContainer().resolver
+    val key = remember(source) { source.encode() }
     val flow = remember(source) { resolver.observe(source) }
-    val items by flow.collectAsState(initial = null)
+    // Starts from the last list this source gave, so coming back from the viewer draws the grid at
+    // once and it keeps its place (an empty first frame would send it back to the top).
+    val items by flow.collectAsState(initial = LastLists.get(key))
+    LaunchedEffect(key, items) { items?.let { LastLists.put(key, it) } }
     return items
+}
+
+/** The last few lists screens showed (process memory, small): keyed by source or screen. */
+internal object LastLists {
+    private val map = object : LinkedHashMap<String, List<Any>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Any>>?) = size > 8
+    }
+    @Suppress("UNCHECKED_CAST")
+    @Synchronized fun <T : Any> get(key: String): List<T>? = map[key] as List<T>?
+    @Synchronized fun put(key: String, list: List<Any>) { map[key] = list }
 }
 
 /** Rounded block corners for grid tiles: outer corners big, inner ones nearly square. */
@@ -269,6 +285,16 @@ internal fun NavController.goToLibrary(zoom: Zoom, year: Int? = null) {
 /** This screen's own back-stack entry (NavHost provides it as the lifecycle owner). */
 @Composable
 internal fun currentEntry(): NavBackStackEntry? = LocalLifecycleOwner.current as? NavBackStackEntry
+
+/** Scrolls grid item [index] into view (about a third of the way down) unless it's fully on screen already. */
+internal suspend fun bringIntoView(grid: androidx.compose.foundation.lazy.grid.LazyGridState, index: Int) {
+    val info = grid.layoutInfo
+    val item = info.visibleItemsInfo.firstOrNull { it.index == index }
+    val bottom = info.viewportEndOffset - info.afterContentPadding
+    if (item != null && item.offset.y >= 0 && item.offset.y + item.size.height <= bottom) return
+    grid.scrollToItem(index)
+    grid.scrollBy(-(info.viewportSize.height / 3f))
+}
 
 /** A place name for [p]: the cached one at once, else looked up in the background (null when unknown). */
 @Composable

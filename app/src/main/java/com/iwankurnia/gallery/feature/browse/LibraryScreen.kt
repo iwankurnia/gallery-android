@@ -79,6 +79,8 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.iwankurnia.gallery.appContainer
 import com.iwankurnia.gallery.core.data.MediaFilters
+import com.iwankurnia.gallery.core.data.VIEWER_LAST_ID
+import com.iwankurnia.gallery.core.ui.parallaxTitle
 import com.iwankurnia.gallery.core.model.MediaItem
 import com.iwankurnia.gallery.core.model.MediaSource
 import com.iwankurnia.gallery.core.model.SortBy
@@ -95,6 +97,8 @@ import com.iwankurnia.gallery.nav.ViewerRoute
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -183,6 +187,16 @@ internal fun buildLibrary(media: List<MediaItem>, zoom: Zoom, columns: Int, sort
     return LibraryLayout(zoom, columns, sort, natural, cells)
 }
 
+/** The last layout the Library built (process memory), so a return draws at once. */
+private object LastLibraryLayout {
+    @Volatile var builtFrom: List<MediaItem>? = null
+        private set
+    @Volatile private var layout: LibraryLayout? = null
+    fun remember(media: List<MediaItem>, l: LibraryLayout) { builtFrom = media; layout = l }
+    fun matching(zoom: Zoom, columns: Int, sort: SortBy, natural: Boolean): LibraryLayout? =
+        layout?.takeIf { it.zoom == zoom && it.columns == columns && it.sort == sort && it.natural == natural }
+}
+
 /** End of [year] in epoch ms, for anchoring a jump. */
 private fun endOfYear(year: Int, zone: ZoneId): Long = LocalDate.of(year, 12, 31).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1
 
@@ -204,18 +218,22 @@ fun LibraryScreen(nav: NavController, startZoom: String) {
     val grid = rememberLazyGridState()
     val zone = remember { ZoneId.systemDefault() }
     val scope = rememberCoroutineScope()
-    val pinch = rememberPinchState()
     val preview = rememberPreviewState()
     val density = LocalDensity.current
-    var boxSize by remember { mutableStateOf(IntSize.Zero) }
     // The photo under the fingers when a pinch began.
     val pinchAnchor = remember { arrayOfNulls<Anchor>(1) }
     // Each view keeps its own column count, chosen by pinching (remembered for this app session).
     var columns by remember(zoom) { mutableIntStateOf(SessionColumns.get("library-${zoom.name}", zoom.columns)) }
 
-    val layout by produceState<LibraryLayout?>(null, media, zoom, columns, sort, natural) {
+    // Starts from the last layout built for this view, so coming back from the viewer draws the grid
+    // at once and it keeps its place (an empty first frame would send it back to the top).
+    val layout by produceState(LastLibraryLayout.matching(zoom, columns, sort, natural), media, zoom, columns, sort, natural) {
         val list = media ?: return@produceState
-        value = withContext(Dispatchers.Default) { buildLibrary(list, zoom, columns, sort, natural, zone, LocalDate.now(zone)) }
+        val v = value
+        if (v != null && LastLibraryLayout.builtFrom === list && v.zoom == zoom && v.columns == columns && v.sort == sort && v.natural == natural) return@produceState
+        val built = withContext(Dispatchers.Default) { buildLibrary(list, zoom, columns, sort, natural, zone, LocalDate.now(zone)) }
+        LastLibraryLayout.remember(list, built)
+        value = built
     }
     val top = topItems(layout)
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -267,7 +285,19 @@ fun LibraryScreen(nav: NavController, startZoom: String) {
                 if (a.y != null) grid.scrollBy(-(a.y - padTopPx).coerceAtLeast(0f))
             }
         }
-        pinch.settlePending()
+    }
+
+    // Back from the viewer: if the photo it ended on is off screen, bring it into view.
+    val entryForViewer = currentEntry()
+    LaunchedEffect(entryForViewer) {
+        val h = entryForViewer?.savedStateHandle ?: return@LaunchedEffect
+        h.getStateFlow(VIEWER_LAST_ID, -1L).collectLatest { id ->
+            if (id < 0) return@collectLatest
+            val l = snapshotFlow { layout }.filterNotNull().first()
+            h[VIEWER_LAST_ID] = -1L
+            val idx = l.cells.indexOfFirst { (it is TileCell && it.item.id == id) || (it is LeadCell && it.items.any { m -> m.id == id }) }
+            if (idx >= 0) bringIntoView(grid, idx + topItems(l))
+        }
     }
 
     // Other screens (Collections, Search) send the user back here with a view and maybe a year.
@@ -299,24 +329,14 @@ fun LibraryScreen(nav: NavController, startZoom: String) {
             Modifier
                 .fillMaxSize()
                 .previewBlur(preview)
-                .onSizeChanged { boxSize = it }
-                .pinchGestures(
-                    // Pinch changes how many columns this view shows; it never switches view.
-                    onStart = { focal -> pinch.begin(focal, boxSize); pinchAnchor[0] = anchorAt(focal) },
-                    onScale = { s -> pinch.update(s, pinchVisualScale(columnLevel(columns, zoom.columnLevels), zoom.columnLevels.size, s)) },
-                    onEnd = { s ->
-                        val levels = zoom.columnLevels
-                        val target = levels[pinchStep(columnLevel(columns, levels), s, levels.size)]
-                        val visual = pinch.scale
-                        pinch.end()
-                        if (target != columns) {
-                            pinch.pendingStart = settleStartScale(visual, columns, target)
-                            anchor = pinchAnchor[0] ?: firstVisibleAnchor()
-                            SessionColumns.set("library-${zoom.name}", target)
-                            columns = target
-                        } else {
-                            pinch.settle()
-                        }
+                .pinchColumns(
+                    // Pinch changes how many columns this view shows, live; it never switches view.
+                    zoom.columnLevels, columns,
+                    onStart = { focal -> pinchAnchor[0] = anchorAt(focal) },
+                    onColumns = { target, focal ->
+                        anchor = pinchAnchor[0]?.copy(y = focal.y) ?: firstVisibleAnchor()
+                        SessionColumns.set("library-${zoom.name}", target)
+                        columns = target
                     },
                 ),
         ) {
@@ -325,7 +345,7 @@ fun LibraryScreen(nav: NavController, startZoom: String) {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(cols),
                 state = grid,
-                modifier = Modifier.fillMaxSize().pinchScale(pinch),
+                modifier = Modifier.fillMaxSize(),
                 // In All the sort bar is pinned under the status bar, so the grid starts below it.
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = statusTop + 12.dp + if (l?.zoom == Zoom.ALL) 60.dp else 0.dp, bottom = navBottom + 124.dp),
                 horizontalArrangement = Arrangement.spacedBy(if (l?.zoom == Zoom.YEARS) 10.dp else 2.dp),
@@ -333,6 +353,7 @@ fun LibraryScreen(nav: NavController, startZoom: String) {
             ) {
                 item(key = "title", span = { GridItemSpan(maxLineSpan) }, contentType = "title") {
                     LibraryTitle(
+                        modifier = Modifier.parallaxTitle(grid, 0),
                         counts = if (media == null) "" else counts,
                         onHidden = { nav.navigate(HiddenRoute) },
                         onSelect = select,
@@ -389,7 +410,7 @@ fun LibraryScreen(nav: NavController, startZoom: String) {
                     SortBar(sort, natural, onSort = { if (it != sort) { sort = it; natural = true } }, onFlip = { natural = !natural })
                 }
             }
-            if (l != null && l.cells.size > 60 && !pinch.active) {
+            if (l != null && l.cells.size > 60) {
                 FastScroller(
                     state = grid,
                     topInset = statusTop + 96.dp,
@@ -430,9 +451,9 @@ private fun scrollLabel(cell: LibCell, l: LibraryLayout, zone: ZoneId): String =
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LibraryTitle(counts: String, onHidden: () -> Unit, onSelect: () -> Unit, onSettings: () -> Unit) {
+private fun LibraryTitle(counts: String, onHidden: () -> Unit, onSelect: () -> Unit, onSettings: () -> Unit, modifier: Modifier = Modifier) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 28.dp, bottom = 16.dp),
+        modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 28.dp, bottom = 16.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {

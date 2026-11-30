@@ -54,6 +54,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.iwankurnia.gallery.core.ui.parallaxTitle
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -106,9 +108,11 @@ fun CollectionsScreen(nav: NavController) {
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
+    val grid = rememberLazyGridState()
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
+            state = grid,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = statusTop, bottom = navBottom + 124.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -116,7 +120,7 @@ fun CollectionsScreen(nav: NavController) {
         ) {
             item(key = "head", span = { GridItemSpan(maxLineSpan) }) {
                 // Its own page, not a continuation of the Library, so no strip of recent photos above the title.
-                Text("Collections", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 28.dp))
+                Text("Collections", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.parallaxTitle(grid, 0).padding(start = 8.dp, end = 8.dp, top = 28.dp))
             }
             item(key = "tiles", span = { GridItemSpan(maxLineSpan) }) {
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -137,6 +137,7 @@ internal fun ZoomablePhoto(
     onTap: () -> Unit,
     onZoomChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    onMultiTouch: (Boolean) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val state = remember(item.id) { ZoomState(scope) }
@@ -183,11 +184,18 @@ internal fun ZoomablePhoto(
                     do {
                         val event = awaitPointerEvent()
                         val pressed = event.changes.count { it.pressed }
-                        if (pressed >= 2 || state.zoomed) {
+                        if (pressed >= 2 && !pinched) {
+                            // From the second finger until every finger is up the gesture is a
+                            // zoom: the pager (next/previous photo) must not get any of it.
+                            pinched = true
+                            onMultiTouch(true)
+                        }
+                        // After a pinch, the finger left on the glass (often flicking as the other
+                        // lifts) stays with the zoom too, so a zoom-out at fit never turns the page.
+                        if (pressed >= 2 || state.zoomed || pinched) {
                             val zoom = event.calculateZoom()
                             val pan = event.calculatePan()
                             val centroid = event.calculateCentroid(useCurrent = true)
-                            if (pressed >= 2) pinched = true
                             if (centroid != Offset.Unspecified && (zoom != 1f || pan != Offset.Zero)) {
                                 state.transform(zoom, pan, centroid)
                                 moved = true
@@ -196,6 +204,7 @@ internal fun ZoomablePhoto(
                             event.changes.forEach { if (it.positionChanged()) it.consume() }
                         }
                     } while (event.changes.any { it.pressed })
+                    if (pinched) onMultiTouch(false)
                     if (moved) state.settle(if (pinched) Velocity.Zero else tracker.calculateVelocity())
                 }
             }

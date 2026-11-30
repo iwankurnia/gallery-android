@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -184,13 +185,39 @@ internal fun SystemBarsHidden(hidden: Boolean) {
     }
 }
 
+/**
+ * Turns the system back swipe off while on screen: hides the navigation bar (a swipe up from the
+ * bottom shows it for a moment) and excludes the whole screen from system gestures. Android only
+ * honours more than 200 dp of exclusion per edge while the navigation bar is hidden this way, so
+ * the two go together. Back still works from the screen's own Back button.
+ */
+@Composable
+internal fun Modifier.noSystemBackGesture(): Modifier {
+    val view = LocalView.current
+    DisposableEffect(Unit) {
+        val window = view.context.findActivity()?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        BarHiders.navCount++
+        BarHiders.apply(controller)
+        onDispose {
+            BarHiders.navCount--
+            BarHiders.apply(controller)
+        }
+    }
+    return this.systemGestureExclusion()
+}
+
 private object BarHiders {
+    /** Screens that want both bars hidden. */
     var count = 0
+    /** Screens that want the navigation bar hidden (the status bar may show). */
+    var navCount = 0
     fun apply(controller: WindowInsetsControllerCompat?) {
         controller ?: return
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (count > 0) controller.hide(WindowInsetsCompat.Type.systemBars())
-        else controller.show(WindowInsetsCompat.Type.systemBars())
+        if (count > 0) controller.hide(WindowInsetsCompat.Type.statusBars()) else controller.show(WindowInsetsCompat.Type.statusBars())
+        if (count > 0 || navCount > 0) controller.hide(WindowInsetsCompat.Type.navigationBars())
+        else controller.show(WindowInsetsCompat.Type.navigationBars())
     }
 }
 
